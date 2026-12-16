@@ -991,6 +991,32 @@ func TestDrawingShapesPathsClipAlphaAndLinks(t *testing.T) {
 	}
 }
 
+func TestHasGlyphReportsFontCoverage(t *testing.T) {
+	fontData, err := os.ReadFile(filepath.Join("testdata", "NotoSans-TestSubset.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := mustDocument(t)
+	if err := doc.AddUTF8FontFromBytes("Noto", "", fontData); err != nil {
+		t.Fatalf("AddUTF8FontFromBytes: %v", err)
+	}
+	if !doc.HasGlyph("Noto", "", 'A') {
+		t.Error("embedded font should cover A")
+	}
+	if doc.HasGlyph("Noto", "", '\u4e2d') {
+		t.Error("Latin subset should not cover CJK U+4E2D")
+	}
+	if !doc.HasGlyph("Helvetica", "", 'A') {
+		t.Error("core font should cover A")
+	}
+	if doc.HasGlyph("Helvetica", "", '\u4e2d') {
+		t.Error("core font should not cover CJK U+4E2D")
+	}
+	if doc.HasGlyph("Missing", "", 'A') {
+		t.Error("unregistered font should not report glyph coverage")
+	}
+}
+
 func TestConcurrentIndependentDocuments(t *testing.T) {
 	fontData, err := os.ReadFile(filepath.Join("testdata", "NotoSans-TestSubset.ttf"))
 	if err != nil {
