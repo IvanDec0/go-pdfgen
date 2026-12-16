@@ -77,16 +77,31 @@ func ParseTrueType(data []byte) (*TrueType, error) {
 		return nil, errors.New("pdfgen: font: truncated sfnt header")
 	}
 	version := binary.BigEndian.Uint32(data[:4])
+	headerOffset := 0
+	if version == 0x74746366 { // 'ttcf' TrueType collection: use the first font
+		if len(data) < 16 {
+			return nil, errors.New("pdfgen: font: truncated TTC header")
+		}
+		numFonts := binary.BigEndian.Uint32(data[8:12])
+		if numFonts == 0 || len(data) < 12+4*int(numFonts) {
+			return nil, errors.New("pdfgen: font: invalid TTC header")
+		}
+		headerOffset = int(binary.BigEndian.Uint32(data[12:16]))
+		if headerOffset < 0 || headerOffset+12 > len(data) {
+			return nil, errors.New("pdfgen: font: invalid TTC font offset")
+		}
+		version = binary.BigEndian.Uint32(data[headerOffset : headerOffset+4])
+	}
 	if version != 0x00010000 && version != 0x74727565 { // 1.0 or 'true'
 		return nil, fmt.Errorf("pdfgen: font: unsupported sfnt version 0x%08x", version)
 	}
-	numTables := int(binary.BigEndian.Uint16(data[4:6]))
-	if numTables <= 0 || len(data) < 12+16*numTables {
+	numTables := int(binary.BigEndian.Uint16(data[headerOffset+4 : headerOffset+6]))
+	if numTables <= 0 || len(data) < headerOffset+12+16*numTables {
 		return nil, errors.New("pdfgen: font: invalid table directory")
 	}
 	f := &TrueType{data: data, tables: make(map[string]tableRecord, numTables), usedRunes: make(map[rune]struct{})}
 	for i := 0; i < numTables; i++ {
-		rec := data[12+i*16 : 12+(i+1)*16]
+		rec := data[headerOffset+12+i*16 : headerOffset+12+(i+1)*16]
 		tag := string(rec[:4])
 		off := binary.BigEndian.Uint32(rec[8:12])
 		length := binary.BigEndian.Uint32(rec[12:16])
@@ -485,11 +500,14 @@ func (f *TrueType) NumGlyphs() int { return f.numGlyphs }
 
 // GlyphIndex resolves a rune through the font's Unicode cmap.
 func (f *TrueType) GlyphIndex(r rune) uint16 {
-	if r < 0 || r > 0xFFFF {
+	if r < 0 {
 		return 0
 	}
 	switch f.cmap.format {
 	case cmap4:
+		if r > 0xFFFF {
+			return 0
+		}
 		return f.lookupCmap4(uint16(r))
 	case cmap12:
 		return f.lookupCmap12(r)

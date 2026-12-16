@@ -47,11 +47,12 @@ a `go.mod` inside `pdfgen/` and update that same prefix once.
   regular/bold/italic/bold-italic) with embedded metrics, `GetStringWidth`,
   `GetFontDesc`, `GetFontSize`, WinAnsi text encoding and metadata.
 - Embedded TrueType UTF-8 fonts from bytes, readers or files
-  (`AddUTF8FontFromBytes`, `AddUTF8FontReader`, `AddUTF8FontFile`): real
-  metrics for measurement/wrapping, automatic glyph subsetting with preserved
-  glyph IDs, Type0/CIDFontType2 Identity-H embedding, CIDToGIDMap, ToUnicode
-  CMap and `/W` widths. Text measures and renders UTF-8 including accented and
-  non-ASCII characters in the BMP.
+  (`AddUTF8FontFromBytes`, `AddUTF8FontReader`, `AddUTF8FontFile`), including
+  TTC collections (first font face): real metrics for measurement/wrapping,
+  `HasGlyph` coverage checks for fallback chains, automatic glyph subsetting
+  with preserved glyph IDs, Type0/CIDFontType2 Identity-H embedding,
+  CIDToGIDMap, ToUnicode CMap and `/W` widths. Text measures and renders UTF-8
+  including accented and non-ASCII characters in the BMP.
 - Text primitives: `Text`, `Cell`, `CellFormat` with borders, fill, alignment
   and cursor line breaks; `MultiCell` with word/character wrapping,
   justification, per-line borders and automatic page breaks; cell links.

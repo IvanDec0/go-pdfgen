@@ -186,6 +186,30 @@ func (d *Document) GetFontDesc(family, style string) core.FontDescriptor {
 	return core.FontDescriptor{}
 }
 
+// HasGlyph reports whether the registered font family/style maps r to a
+// glyph. It is useful for implementing font fallback chains. Core fonts are
+// treated as covering their WinAnsi encoding range; TrueType fonts are checked
+// against their cmap.
+func (d *Document) HasGlyph(family, style string, r rune) bool {
+	if d == nil {
+		return false
+	}
+	key := fontKey(family, style)
+	if entry, ok := d.fonts[key]; ok && entry != nil {
+		if entry.ttf != nil {
+			return entry.ttf.GlyphIndex(r) != 0
+		}
+		if entry.core != nil {
+			return r >= 0x20 && r <= 0xFF
+		}
+		return false
+	}
+	if _, ok := pdfFont.CoreFaceFor(family, style); ok {
+		return r >= 0x20 && r <= 0xFF
+	}
+	return false
+}
+
 // GetStringWidth returns the width of s in document units using the current
 // font and size.
 func (d *Document) GetStringWidth(s string) float64 {
