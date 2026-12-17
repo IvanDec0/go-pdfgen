@@ -1,6 +1,6 @@
 package pdfgen
 
-import "fileforge-desktop/pdfgen/internal/core"
+import "github.com/IvanDec0/go-pdfgen/internal/core"
 
 // Unit selects the measurement unit for page geometry and drawing calls.
 type Unit = core.Unit

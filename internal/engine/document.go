@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"fileforge-desktop/pdfgen/internal/core"
-	"fileforge-desktop/pdfgen/internal/font"
-	"fileforge-desktop/pdfgen/internal/image"
+	"github.com/IvanDec0/go-pdfgen/internal/core"
+	"github.com/IvanDec0/go-pdfgen/internal/font"
+	"github.com/IvanDec0/go-pdfgen/internal/image"
 )
 
 type extGStateEntry struct {

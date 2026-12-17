@@ -5,8 +5,8 @@ import (
 	"math"
 	"strings"
 
-	"fileforge-desktop/pdfgen/internal/core"
-	"fileforge-desktop/pdfgen/internal/pdfobj"
+	"github.com/IvanDec0/go-pdfgen/internal/core"
+	"github.com/IvanDec0/go-pdfgen/internal/pdfobj"
 )
 
 func (p *page) writef(format string, args ...any) {

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"fileforge-desktop/pdfgen/internal/core"
-	pdfFont "fileforge-desktop/pdfgen/internal/font"
-	"fileforge-desktop/pdfgen/internal/pdfobj"
+	"github.com/IvanDec0/go-pdfgen/internal/core"
+	pdfFont "github.com/IvanDec0/go-pdfgen/internal/font"
+	"github.com/IvanDec0/go-pdfgen/internal/pdfobj"
 )
 
 func fontKey(family, style string) string {

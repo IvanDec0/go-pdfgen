@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"fileforge-desktop/pdfgen/internal/core"
-	"fileforge-desktop/pdfgen/internal/pdfobj"
+	"github.com/IvanDec0/go-pdfgen/internal/core"
+	"github.com/IvanDec0/go-pdfgen/internal/pdfobj"
 )
 
 const identityToUnicodeCMap = `/CIDInit /ProcSet findresource begin

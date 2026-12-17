@@ -1,6 +1,6 @@
 package pdfgen
 
-import "fileforge-desktop/pdfgen/internal/engine"
+import "github.com/IvanDec0/go-pdfgen/internal/engine"
 
 // Document is a mutable PDF document builder. It is not safe for concurrent
 // use. Create one with New and call Output, OutputFileAndClose, SaveFile or

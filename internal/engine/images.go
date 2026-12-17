@@ -8,9 +8,9 @@ import (
 	"os"
 	"strings"
 
-	"fileforge-desktop/pdfgen/internal/core"
-	pdfImage "fileforge-desktop/pdfgen/internal/image"
-	"fileforge-desktop/pdfgen/internal/pdfobj"
+	"github.com/IvanDec0/go-pdfgen/internal/core"
+	pdfImage "github.com/IvanDec0/go-pdfgen/internal/image"
+	"github.com/IvanDec0/go-pdfgen/internal/pdfobj"
 )
 
 func (d *Document) registerImageEntry(name string, img *pdfImage.Image) *imageEntry {

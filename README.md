@@ -9,31 +9,33 @@ FileForge or any other application package.
 The implementation is split into internal packages with a strict dependency
 direction (`core <- pdfobj/font/image <- engine <- public pdfgen`):
 
-- `pdfgen/` — public facade only: `api.go`, `types.go`, `errors.go`, `doc.go`.
+- Public facade (module root): `api.go`, `types.go`, `errors.go`, `doc.go`.
   `Document` is re-exported from the engine, and options, enums, domain types,
   sentinel errors and constructor options live here.
-- `pdfgen/internal/core/` — pure Go domain model: units, orientation, standard
+- `internal/core/` — pure Go domain model: units, orientation, standard
   page formats, colors, alignments, borders, paint styles, image/cell/multicell
   options, metadata, configuration and typed errors. No I/O or PDF writing.
-- `pdfgen/internal/pdfobj/` — low-level PDF object writer: indirect object
+- `internal/pdfobj/` — low-level PDF object writer: indirect object
   reservation, dictionaries and streams, Flate compression, xref table,
   trailer, PDF name/string/hex/UTF-16 text formatting.
-- `pdfgen/internal/font/` — standard core font metrics and WinAnsi encoding,
+- `internal/font/` — standard core font metrics and WinAnsi encoding,
   TrueType parsing (head, hhea, maxp, hmtx, cmap formats 4/12, name, OS/2,
   post, loca, glyf) and subset generation preserving glyph IDs.
-- `pdfgen/internal/image/` — JPEG/PNG/GIF and Go `image.Image` normalization to
+- `internal/image/` — JPEG/PNG/GIF and Go `image.Image` normalization to
   PDF image XObjects: JPEG passthrough (`DCTDecode`), raster Flate (`DeviceRGB`
   or `DeviceGray`) plus optional alpha soft masks, JFIF/pHYs DPI parsing.
-- `pdfgen/internal/engine/` — document orchestration: pages and custom sizes,
+- `internal/engine/` — document orchestration: pages and custom sizes,
   graphics state, fonts, text/cells/multicell wrapping, vector drawing and
   clipping, image placement, links, bookmarks, metadata, headers/footers,
   aliases and final PDF serialization.
 
-To copy the directory into another module at `yourmodule/pdfgen`, move
-`pdfgen/` there and update the `fileforge-desktop/pdfgen/internal/...` import
-prefix in the internal files to `yourmodule/pdfgen/internal/...`; there are no
-external module dependencies. If the package later becomes its own module, add
-a `go.mod` inside `pdfgen/` and update that same prefix once.
+This repository is the standalone Go module `github.com/IvanDec0/go-pdfgen`:
+
+```go
+import "github.com/IvanDec0/go-pdfgen"
+```
+
+It has no external Go module dependencies.
 
 ## Features
 

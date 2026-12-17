@@ -1,6 +1,6 @@
 package pdfgen
 
-import "fileforge-desktop/pdfgen/internal/core"
+import "github.com/IvanDec0/go-pdfgen/internal/core"
 
 // Sentinel errors returned by the library. Use errors.Is to test them.
 var (
