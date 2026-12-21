@@ -268,6 +268,67 @@ type MultiCellOptions struct {
 	Fill   bool
 }
 
+// AnnotationType names a supported PDF annotation subtype.
+type AnnotationType string
+
+const (
+	AnnotationText           AnnotationType = "Text"
+	AnnotationFreeText       AnnotationType = "FreeText"
+	AnnotationHighlight      AnnotationType = "Highlight"
+	AnnotationUnderline      AnnotationType = "Underline"
+	AnnotationStrikeOut      AnnotationType = "StrikeOut"
+	AnnotationSquiggly       AnnotationType = "Squiggly"
+	AnnotationStamp          AnnotationType = "Stamp"
+	AnnotationFileAttachment AnnotationType = "FileAttachment"
+	AnnotationSquare         AnnotationType = "Square"
+	AnnotationCircle         AnnotationType = "Circle"
+)
+
+// Annotation describes an annotation placed on a page. X, Y, Width and Height
+// define the annotation rectangle in document units from the page's top-left
+// corner. Type selects the PDF subtype and the applicable fields:
+//
+//   - Text (sticky note): Contents, Title, Subject, Icon (default "Comment"),
+//     Color, Opacity and Open control the note and its icon.
+//   - FreeText: Contents rendered with FontSize points (default 12), Color as
+//     the text color and optional BorderWidth.
+//   - Highlight/Underline/StrikeOut/Squiggly: color and opacity for the markup
+//     over the rectangle (Color defaults to yellow).
+//   - Stamp: Icon names the stamp (default "Draft"), Title/Subject and Color
+//     (default red) style its generated appearance.
+//   - FileAttachment: FileName and FileData embed a file; Icon selects the
+//     attachment icon (default "Paperclip").
+//   - Square/Circle: Color draws the border, InteriorColor fills the shape and
+//     BorderWidth sets the border width in document units.
+//
+// Common fields: Title (/T author), Subject (/Subj), Contents and BorderWidth.
+// Opacity is 0..1; zero means fully opaque.
+type Annotation struct {
+	Type     AnnotationType
+	X, Y     float64
+	Width    float64
+	Height   float64
+	Contents string
+	Title    string
+	Subject  string
+	Icon     string
+	Color    Color
+	// InteriorColor fills Square and Circle annotations.
+	InteriorColor Color
+	// Opacity is the annotation opacity in [0, 1]; zero means opaque.
+	Opacity float64
+	// Open shows Text annotations expanded.
+	Open bool
+	// BorderWidth is the annotation border width in document units.
+	BorderWidth float64
+	// FontSize is the FreeText font size in points (default 12).
+	FontSize float64
+	// FileName and FileData describe the embedded file of a FileAttachment
+	// annotation. FileName is required.
+	FileName string
+	FileData []byte
+}
+
 // TableColumn configures one table column. Width is in document units; a zero
 // width shares the remaining table width evenly with the other auto columns.
 // Align controls horizontal cell alignment (left when empty).

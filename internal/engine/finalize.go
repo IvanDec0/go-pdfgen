@@ -135,8 +135,24 @@ func (d *Document) finalize() ([]byte, error) {
 		gsResources[entry.resourceName] = ref
 	}
 
-	// Page annotations (links).
+	// Standard font helpers for FreeText and Stamp annotations.
+	var helvRef, helvBoldRef pdfobj.Ref
+	for _, p := range d.pages {
+		for _, annot := range p.annotations {
+			if annot.Type == core.AnnotationFreeText && helvRef == 0 {
+				helvRef = b.Reserve()
+				b.SetObject(helvRef, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+			}
+			if annot.Type == core.AnnotationStamp && helvBoldRef == 0 {
+				helvBoldRef = b.Reserve()
+				b.SetObject(helvBoldRef, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+			}
+		}
+	}
+
+	// Page annotations (links and explicit annotations).
 	pageAnnots := make([][]pdfobj.Ref, len(d.pages))
+	annotIndex := 0
 	for i, p := range d.pages {
 		for _, link := range p.links {
 			if link.url == "" && (link.page < 1 || link.page > len(d.pages)) {
@@ -159,6 +175,11 @@ func (d *Document) finalize() ([]byte, error) {
 			}
 			body.WriteString(" >>")
 			b.SetObject(ref, body.String())
+			pageAnnots[i] = append(pageAnnots[i], ref)
+		}
+		for _, annot := range p.annotations {
+			annotIndex++
+			ref := d.writeAnnotation(b, p, pageRefs[i], annot, annotIndex, helvRef, helvBoldRef)
 			pageAnnots[i] = append(pageAnnots[i], ref)
 		}
 	}
@@ -283,6 +304,9 @@ func (d *Document) finalize() ([]byte, error) {
 	}
 	if strings.TrimSpace(d.metadata.Language) != "" {
 		fmt.Fprintf(&catalog, " /Lang %s", pdfobj.LiteralString(strings.TrimSpace(d.metadata.Language)))
+	}
+	if helvRef != 0 {
+		fmt.Fprintf(&catalog, " /AcroForm << /Fields [] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv %s >> >> >>", helvRef)
 	}
 	catalog.WriteString(" >>")
 	b.SetObject(catalogRef, catalog.String())

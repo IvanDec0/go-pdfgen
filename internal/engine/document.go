@@ -42,15 +42,16 @@ type imageEntry struct {
 }
 
 type page struct {
-	number     int
-	widthUser  float64
-	heightUser float64
-	widthPt    float64
-	heightPt   float64
-	content    bytes.Buffer
-	links      []linkAnnotation
-	boxes      map[string][4]float64
-	rotation   int
+	number      int
+	widthUser   float64
+	heightUser  float64
+	widthPt     float64
+	heightPt    float64
+	content     bytes.Buffer
+	links       []linkAnnotation
+	annotations []core.Annotation
+	boxes       map[string][4]float64
+	rotation    int
 }
 
 type linkAnnotation struct {

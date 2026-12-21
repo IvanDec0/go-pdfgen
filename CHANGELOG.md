@@ -30,6 +30,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   automatic column widths, per-column alignment, wrapping cells, header
   repetition, zebra rows, custom `TableStyle`, and automatic page breaks for
   rows (rows taller than a page split line by line).
+- Annotations via `AddAnnotation` (and `AddNote`/`AddHighlight` shortcuts):
+  sticky notes, FreeText with generated appearance streams, text markup
+  (highlight, underline, strike-out, squiggly), stamps with generated
+  appearance streams, embedded-file attachments and Square/Circle shapes.
+  Supports author/subject/contents, icon names, colors, opacity, borders and
+  open state.
 
 ## [v0.1.0]
 

@@ -181,6 +181,25 @@ type TableOptions = core.TableOptions
 // DefaultTableStyle returns the default table appearance.
 func DefaultTableStyle() TableStyle { return core.DefaultTableStyle() }
 
+// AnnotationType names a supported PDF annotation subtype.
+type AnnotationType = core.AnnotationType
+
+const (
+	AnnotationText           AnnotationType = core.AnnotationText
+	AnnotationFreeText       AnnotationType = core.AnnotationFreeText
+	AnnotationHighlight      AnnotationType = core.AnnotationHighlight
+	AnnotationUnderline      AnnotationType = core.AnnotationUnderline
+	AnnotationStrikeOut      AnnotationType = core.AnnotationStrikeOut
+	AnnotationSquiggly       AnnotationType = core.AnnotationSquiggly
+	AnnotationStamp          AnnotationType = core.AnnotationStamp
+	AnnotationFileAttachment AnnotationType = core.AnnotationFileAttachment
+	AnnotationSquare         AnnotationType = core.AnnotationSquare
+	AnnotationCircle         AnnotationType = core.AnnotationCircle
+)
+
+// Annotation describes a page annotation placed with AddAnnotation.
+type Annotation = core.Annotation
+
 // FontDescriptor exposes font metrics in 1000-unit glyph space.
 type FontDescriptor = core.FontDescriptor
 
