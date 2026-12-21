@@ -537,8 +537,15 @@ Runnable programs live in `examples/`:
 ```sh
 go run ./examples/basic /tmp/basic.pdf
 go run ./examples/report /tmp/report.pdf
+go run ./examples/complex /tmp/complex.pdf
 go run ./examples/form /tmp/interactive.pdf   # user password: reader
 ```
+
+`examples/complex` generates a rich four-page document with gradients,
+embedded TrueType fonts (falling back to core fonts when no system TTF is
+available), PNG images with alpha, a paginated table, vector chart,
+Code128 barcodes, annotations, AcroForm fields, links, bookmarks and an
+embedded attachment.
 
 `pdfgen/example_test.go` contains godoc examples (`ExampleNew`,
 `ExampleDocument_Table`, `ExampleDocument_Code128`, `ExampleWithEncryption`).
