@@ -190,19 +190,22 @@ func TestAnnotationsRenderAllSubtypes(t *testing.T) {
 		t.Errorf("missing streams: freetextAP=%v stampAP=%v attachment=%v", foundFreeTextAP, foundStampAP, foundAttachment)
 	}
 
-	// Catalog exposes AcroForm DR for FreeText default appearance.
+	// Catalog exposes an AcroForm with DR for FreeText default appearance.
 	objects := parsePDFObjects(t, data)
-	foundAcroForm := false
+	foundCatalog, foundAcroForm := false, false
 	for _, obj := range objects {
 		if strings.Contains(obj.body, "/Type /Catalog") {
-			if !strings.Contains(obj.body, "/AcroForm << /Fields [] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv ") {
-				t.Errorf("catalog missing AcroForm DR: %s", obj.body)
+			if !strings.Contains(obj.body, "/AcroForm ") {
+				t.Errorf("catalog missing AcroForm reference: %s", obj.body)
 			}
+			foundCatalog = true
+		}
+		if strings.Contains(obj.body, "/Fields [] /NeedAppearances false /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv ") {
 			foundAcroForm = true
 		}
 	}
-	if !foundAcroForm {
-		t.Error("catalog object not found")
+	if !foundCatalog || !foundAcroForm {
+		t.Errorf("catalog=%v acroForm=%v", foundCatalog, foundAcroForm)
 	}
 }
 

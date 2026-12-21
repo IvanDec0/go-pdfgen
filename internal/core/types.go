@@ -268,6 +268,51 @@ type MultiCellOptions struct {
 	Fill   bool
 }
 
+// FormFieldType selects an AcroForm field kind.
+type FormFieldType string
+
+const (
+	FormFieldText     FormFieldType = "text"
+	FormFieldCheckbox FormFieldType = "checkbox"
+	FormFieldRadio    FormFieldType = "radio"
+	FormFieldDropdown FormFieldType = "dropdown"
+)
+
+// FormField describes an interactive AcroForm field. X, Y, Width and Height
+// define the widget rectangle in document units from the page's top-left
+// corner. Fields are added to the current page with AddFormField.
+//
+// Text fields store Value and optionally enable Multiline. Checkbox fields
+// are checked when Checked is true and use Option as the export (on) state
+// name, defaulting to "Yes". Radio fields with the same Name form one radio
+// group; Option is the required export value for each button and Checked marks
+// the selected button. Dropdown fields list Options and select Value, which
+// must match one of them when non-empty.
+//
+// FontSize is in points (default 11). FillColor defaults to white,
+// BorderColor to a neutral gray and TextColor to black. BorderWidth is in
+// document units (default about 0.2 mm). ReadOnly and Required set the
+// corresponding field flags.
+type FormField struct {
+	Name        string
+	Type        FormFieldType
+	X, Y        float64
+	Width       float64
+	Height      float64
+	Value       string
+	Checked     bool
+	Option      string
+	Options     []string
+	Multiline   bool
+	ReadOnly    bool
+	Required    bool
+	FontSize    float64
+	TextColor   Color
+	FillColor   Color
+	BorderColor Color
+	BorderWidth float64
+}
+
 // Attachment describes a file embedded at document level and exposed through
 // the /EmbeddedFiles name tree. Name is required and must be unique.
 type Attachment struct {

@@ -297,8 +297,7 @@ func (d *Document) writeAnnotation(b *pdfobj.Builder, p *page, pageRef pdfobj.Re
 			}
 			textWidth := coreTextWidthPt(face, icon, size)
 			x := (widthPt - textWidth) / 2
-			capHeight := float64(face.CapHeight) / 1000 * size
-			y := (heightPt-capHeight)/2 + float64(face.Descent)/1000*size
+			y := centeredTextBaseline(face, size, heightPt)
 			if y < 0 {
 				y = 0
 			}

@@ -144,6 +144,7 @@ type Document struct {
 	outlines     []outlineEntry
 	defPageBoxes map[string][4]float64
 	attachments  []core.Attachment
+	formFields   []formFieldEntry
 
 	err      error
 	closed   bool

@@ -39,6 +39,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Document-level embedded file attachments via `AddAttachment` and
   `AttachFile`, written as Filespec/EmbeddedFile objects exposed through the
   sorted `/EmbeddedFiles` name tree with optional description and MIME type.
+- Interactive AcroForm fields via `AddFormField`: text fields (single-line and
+  multiline), checkboxes with custom export values, grouped radio buttons and
+  dropdowns, with generated appearance streams, field flags (`ReadOnly`,
+  `Required`), colors, fonts and a catalog `/AcroForm` dictionary.
 
 ## [v0.1.0]
 

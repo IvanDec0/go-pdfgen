@@ -135,19 +135,27 @@ func (d *Document) finalize() ([]byte, error) {
 		gsResources[entry.resourceName] = ref
 	}
 
-	// Standard font helpers for FreeText and Stamp annotations.
-	var helvRef, helvBoldRef pdfobj.Ref
+	// Standard font helpers for FreeText/Stamp annotations and form fields.
+	needsHelvetica := len(d.formFields) > 0
+	needsHelveticaBold := false
 	for _, p := range d.pages {
 		for _, annot := range p.annotations {
-			if annot.Type == core.AnnotationFreeText && helvRef == 0 {
-				helvRef = b.Reserve()
-				b.SetObject(helvRef, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+			if annot.Type == core.AnnotationFreeText {
+				needsHelvetica = true
 			}
-			if annot.Type == core.AnnotationStamp && helvBoldRef == 0 {
-				helvBoldRef = b.Reserve()
-				b.SetObject(helvBoldRef, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+			if annot.Type == core.AnnotationStamp {
+				needsHelveticaBold = true
 			}
 		}
+	}
+	var helvRef, helvBoldRef pdfobj.Ref
+	if needsHelvetica {
+		helvRef = b.Reserve()
+		b.SetObject(helvRef, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+	}
+	if needsHelveticaBold {
+		helvBoldRef = b.Reserve()
+		b.SetObject(helvBoldRef, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
 	}
 
 	// Page annotations (links and explicit annotations).
@@ -182,6 +190,12 @@ func (d *Document) finalize() ([]byte, error) {
 			ref := d.writeAnnotation(b, p, pageRefs[i], annot, annotIndex, helvRef, helvBoldRef)
 			pageAnnots[i] = append(pageAnnots[i], ref)
 		}
+	}
+
+	// Interactive form fields and catalog AcroForm.
+	acroFormRef, err := d.writeAcroForm(b, pageRefs, &pageAnnots, helvRef)
+	if err != nil {
+		return nil, err
 	}
 
 	// Outline tree (bookmarks).
@@ -314,8 +328,8 @@ func (d *Document) finalize() ([]byte, error) {
 	if strings.TrimSpace(d.metadata.Language) != "" {
 		fmt.Fprintf(&catalog, " /Lang %s", pdfobj.LiteralString(strings.TrimSpace(d.metadata.Language)))
 	}
-	if helvRef != 0 {
-		fmt.Fprintf(&catalog, " /AcroForm << /Fields [] /DA (/Helv 12 Tf 0 g) /DR << /Font << /Helv %s >> >> >>", helvRef)
+	if acroFormRef != 0 {
+		fmt.Fprintf(&catalog, " /AcroForm %s", acroFormRef)
 	}
 	catalog.WriteString(" >>")
 	b.SetObject(catalogRef, catalog.String())

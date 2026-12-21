@@ -203,6 +203,19 @@ type Annotation = core.Annotation
 // Attachment describes a document-level embedded file.
 type Attachment = core.Attachment
 
+// FormFieldType selects an AcroForm field kind.
+type FormFieldType = core.FormFieldType
+
+const (
+	FormFieldText     FormFieldType = core.FormFieldText
+	FormFieldCheckbox FormFieldType = core.FormFieldCheckbox
+	FormFieldRadio    FormFieldType = core.FormFieldRadio
+	FormFieldDropdown FormFieldType = core.FormFieldDropdown
+)
+
+// FormField describes an interactive AcroForm field.
+type FormField = core.FormField
+
 // FontDescriptor exposes font metrics in 1000-unit glyph space.
 type FontDescriptor = core.FontDescriptor
 
