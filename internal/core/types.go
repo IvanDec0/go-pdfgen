@@ -311,6 +311,37 @@ type MultiCellOptions struct {
 	Fill   bool
 }
 
+// GradientKind selects linear (axial) or radial gradient shading.
+type GradientKind string
+
+const (
+	GradientLinear GradientKind = "linear"
+	GradientRadial GradientKind = "radial"
+)
+
+// GradientStop is a color stop in a gradient. Offset is in [0, 1] and stops
+// must be strictly increasing, starting at 0 and ending at 1.
+type GradientStop struct {
+	Offset float64
+	Color  Color
+}
+
+// Gradient describes a PDF shading used by GradientRect,
+// GradientRoundedRect, GradientCircle, GradientEllipse and GradientPolygon.
+// For linear gradients X1,Y1 is the start point and X2,Y2 the end point. For
+// radial gradients X1,Y1 is the inner circle center with radius R1 and X2,Y2
+// the outer circle center with radius R2 (R2 > R1 >= 0). Coordinates and radii
+// are in document units from the page's top-left corner. Extend controls
+// whether the end colors continue beyond the gradient coordinates.
+type Gradient struct {
+	Kind   GradientKind
+	X1, Y1 float64
+	X2, Y2 float64
+	R1, R2 float64
+	Stops  []GradientStop
+	Extend bool
+}
+
 // BarcodeOptions configures Code128 barcode rendering. Height is the bar
 // height in document units and must be positive. Width is the overall symbol
 // width; when zero, ModuleWidth sets the narrow bar width (default about

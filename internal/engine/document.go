@@ -146,6 +146,8 @@ type Document struct {
 	defPageBoxes map[string][4]float64
 	attachments  []core.Attachment
 	formFields   []formFieldEntry
+	shadings     map[string]*shadingEntry
+	shadingOrder []*shadingEntry
 
 	err      error
 	closed   bool

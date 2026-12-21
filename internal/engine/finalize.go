@@ -149,6 +149,13 @@ func (d *Document) finalize() ([]byte, error) {
 		gsResources[entry.resourceName] = ref
 	}
 
+	shadingResources := make(map[string]pdfobj.Ref)
+	for _, entry := range d.shadingOrder {
+		ref := b.Reserve()
+		b.SetObject(ref, entry.body)
+		shadingResources[entry.resourceName] = ref
+	}
+
 	// Standard font helpers for FreeText/Stamp annotations and form fields.
 	needsHelvetica := len(d.formFields) > 0
 	needsHelveticaBold := false
@@ -285,6 +292,13 @@ func (d *Document) finalize() ([]byte, error) {
 		res.WriteString(" /ExtGState <<")
 		for _, name := range sortedKeys(gsResources) {
 			fmt.Fprintf(&res, " /%s %s", pdfobj.EscapeName(name), gsResources[name])
+		}
+		res.WriteString(" >>")
+	}
+	if len(shadingResources) > 0 {
+		res.WriteString(" /Shading <<")
+		for _, name := range sortedKeys(shadingResources) {
+			fmt.Fprintf(&res, " /%s %s", pdfobj.EscapeName(name), shadingResources[name])
 		}
 		res.WriteString(" >>")
 	}

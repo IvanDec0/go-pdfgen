@@ -53,6 +53,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   switching for compact numeric runs, checksum and stop symbols, vector bar
   rendering with explicit width or module width, optional centered
   human-readable text with configurable font/color, and ASCII validation.
+- Gradient fills via `GradientRect`, `GradientRoundedRect`, `GradientCircle`,
+  `GradientEllipse` and `GradientPolygon` using PDF axial (type 2) and radial
+  (type 3) shadings with two or more color stops, stitching functions for
+  multi-stop gradients, optional end-color extension and automatic shading
+  resource deduplication.
 
 ## [v0.1.0]
 

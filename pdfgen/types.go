@@ -203,6 +203,20 @@ type Annotation = core.Annotation
 // Attachment describes a document-level embedded file.
 type Attachment = core.Attachment
 
+// GradientKind selects linear (axial) or radial gradient shading.
+type GradientKind = core.GradientKind
+
+const (
+	GradientLinear GradientKind = core.GradientLinear
+	GradientRadial GradientKind = core.GradientRadial
+)
+
+// GradientStop is a color stop in a gradient.
+type GradientStop = core.GradientStop
+
+// Gradient describes a linear or radial gradient shading.
+type Gradient = core.Gradient
+
 // BarcodeOptions configures Code128 barcode rendering.
 type BarcodeOptions = core.BarcodeOptions
 
