@@ -200,6 +200,9 @@ const (
 // Annotation describes a page annotation placed with AddAnnotation.
 type Annotation = core.Annotation
 
+// Attachment describes a document-level embedded file.
+type Attachment = core.Attachment
+
 // FontDescriptor exposes font metrics in 1000-unit glyph space.
 type FontDescriptor = core.FontDescriptor
 

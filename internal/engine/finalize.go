@@ -190,6 +190,12 @@ func (d *Document) finalize() ([]byte, error) {
 		return nil, err
 	}
 
+	// Embedded file attachments.
+	embeddedFilesRef, err := d.writeAttachments(b)
+	if err != nil {
+		return nil, err
+	}
+
 	// Page objects and content streams.
 	for i, p := range d.pages {
 		var body strings.Builder
@@ -265,6 +271,9 @@ func (d *Document) finalize() ([]byte, error) {
 	fmt.Fprintf(&catalog, "<< /Type /Catalog /Pages %s", pagesRef)
 	if outlinesRef != 0 {
 		fmt.Fprintf(&catalog, " /Outlines %s", outlinesRef)
+	}
+	if embeddedFilesRef != 0 {
+		fmt.Fprintf(&catalog, " /Names << /EmbeddedFiles %s >>", embeddedFilesRef)
 	}
 	pageMode := d.pageMode
 	if !d.pageModeSet {

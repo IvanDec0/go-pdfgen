@@ -268,6 +268,15 @@ type MultiCellOptions struct {
 	Fill   bool
 }
 
+// Attachment describes a file embedded at document level and exposed through
+// the /EmbeddedFiles name tree. Name is required and must be unique.
+type Attachment struct {
+	Name        string
+	Description string
+	MIMEType    string
+	Data        []byte
+}
+
 // AnnotationType names a supported PDF annotation subtype.
 type AnnotationType string
 

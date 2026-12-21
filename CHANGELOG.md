@@ -36,6 +36,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   appearance streams, embedded-file attachments and Square/Circle shapes.
   Supports author/subject/contents, icon names, colors, opacity, borders and
   open state.
+- Document-level embedded file attachments via `AddAttachment` and
+  `AttachFile`, written as Filespec/EmbeddedFile objects exposed through the
+  sorted `/EmbeddedFiles` name tree with optional description and MIME type.
 
 ## [v0.1.0]
 

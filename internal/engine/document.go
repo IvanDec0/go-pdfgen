@@ -143,6 +143,7 @@ type Document struct {
 	clipDepth    int
 	outlines     []outlineEntry
 	defPageBoxes map[string][4]float64
+	attachments  []core.Attachment
 
 	err      error
 	closed   bool
