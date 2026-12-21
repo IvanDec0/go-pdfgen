@@ -14,7 +14,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- MIT `LICENSE` and contribution licensing terms in README/CONTRIBUTING.
+- MIT `LICENSE`, `CONTRIBUTING.md`, CI (gofmt/vet/race on Go 1.22 and
+  stable), rewritten README and godoc package documentation.
+- Runnable examples under `examples/` (`basic`, `report`, `form`) and GoDoc
+  examples in `pdfgen/example_test.go`.
 - Text-state helpers: `SetCharSpacing`/`GetCharSpacing`,
   `SetWordSpacing`/`GetWordSpacing`, `SetTextRise`/`GetTextRise`,
   `SetHorzScaling`/`GetHorzScaling`, `SetTextRenderMode`/`GetTextRenderMode`

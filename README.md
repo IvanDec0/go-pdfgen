@@ -1,183 +1,346 @@
-# pdfgen
+# go-pdfgen
 
-A standalone, pure-Go PDF 1.7 document generation library with zero
-dependencies outside the Go standard library. It has no dependencies on
-FileForge or any other application package.
+[![CI](https://github.com/IvanDec0/go-pdfgen/actions/workflows/ci.yml/badge.svg)](https://github.com/IvanDec0/go-pdfgen/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/IvanDec0/go-pdfgen/pdfgen.svg)](https://pkg.go.dev/github.com/IvanDec0/go-pdfgen/pdfgen)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-## Package layout
+A pure-Go PDF 1.7 document generation library with zero dependencies outside
+the Go standard library. It is an immediate-mode canvas: create pages, draw
+text, shapes, images, tables, gradients and barcodes, add interactive forms,
+annotations and attachments, optionally encrypt the result, and write the PDF
+to bytes, a writer or a file.
 
-The implementation is split into internal packages with a strict dependency
-direction (`core <- pdfobj/font/image <- engine <- public pdfgen`):
+## Install
 
-- Public facade (module root): `api.go`, `types.go`, `errors.go`, `doc.go`.
-  `Document` is re-exported from the engine, and options, enums, domain types,
-  sentinel errors and constructor options live here.
-- `internal/core/` — pure Go domain model: units, orientation, standard
-  page formats, colors, alignments, borders, paint styles, image/cell/multicell
-  options, metadata, configuration and typed errors. No I/O or PDF writing.
-- `internal/pdfobj/` — low-level PDF object writer: indirect object
-  reservation, dictionaries and streams, Flate compression, xref table,
-  trailer, PDF name/string/hex/UTF-16 text formatting.
-- `internal/font/` — standard core font metrics and WinAnsi encoding,
-  TrueType parsing (head, hhea, maxp, hmtx, cmap formats 4/12, name, OS/2,
-  post, loca, glyf) and subset generation preserving glyph IDs.
-- `internal/image/` — JPEG/PNG/GIF and Go `image.Image` normalization to
-  PDF image XObjects: JPEG passthrough (`DCTDecode`), raster Flate (`DeviceRGB`
-  or `DeviceGray`) plus optional alpha soft masks, JFIF/pHYs DPI parsing.
-- `internal/engine/` — document orchestration: pages and custom sizes,
-  graphics state, fonts, text/cells/multicell wrapping, vector drawing and
-  clipping, image placement, links, bookmarks, metadata, headers/footers,
-  aliases and final PDF serialization.
-
-This repository is the standalone Go module `github.com/IvanDec0/go-pdfgen`:
-
-```go
-import "github.com/IvanDec0/go-pdfgen"
+```sh
+go get github.com/IvanDec0/go-pdfgen/pdfgen
 ```
 
-It has no external Go module dependencies.
+Requires Go 1.22 or newer. No CGo, no external modules.
 
-## Features
-
-- Standard page formats (A1–A6, Letter, Legal, Tabloid) and custom sizes,
-  portrait/landscape, per-page format overrides, exact PDF point dimensions.
-- Measurement units: points, millimetres, centimetres and inches.
-- Margins, cell margin, automatic page breaks with configurable bottom margin,
-  explicit `AddPage` / `AddPageFormat`, cursor helpers (`Ln`, `SetXY`, `SetX`,
-  `SetY`, `GetXY`), page size/page number/page count accessors.
-- Standard PDF core fonts (Helvetica, Times, Courier, Symbol, ZapfDingbats;
-  regular/bold/italic/bold-italic) with embedded metrics, `GetStringWidth`,
-  `GetFontDesc`, `GetFontSize`, WinAnsi text encoding and metadata.
-- Embedded TrueType UTF-8 fonts from bytes, readers or files
-  (`AddUTF8FontFromBytes`, `AddUTF8FontReader`, `AddUTF8FontFile`), including
-  TTC collections (first font face): real metrics for measurement/wrapping,
-  `HasGlyph` coverage checks for fallback chains, automatic glyph subsetting
-  with preserved glyph IDs, Type0/CIDFontType2 Identity-H embedding,
-  CIDToGIDMap, ToUnicode CMap and `/W` widths. Text measures and renders UTF-8
-  including accented and non-ASCII characters in the BMP.
-- Text primitives: `Text`, `Cell`, `CellFormat` with borders, fill, alignment
-  and cursor line breaks; `MultiCell` with word/character wrapping,
-  justification, per-line borders and automatic page breaks; cell links.
-- Vector drawing: lines, rectangles, rounded rectangles, circles, ellipses with
-  rotation, polygons, incremental path builder (`MoveTo`, `LineTo`, `CurveTo`,
-  `CurveBezierTo`, `ClosePath`, `DrawPath`), fill/stroke/even-odd styles.
-- Clipping regions: rectangles, rounded rectangles, circles, ellipses and
-  polygons with optional outline, balanced with `ClipEnd`.
-- Graphics state: draw/fill/text colors, line width, cap, join, dash patterns,
-  alpha fill/stroke with PDF blend modes (`SetAlpha`).
-- Images: register from bytes, readers or files; infer type from magic bytes or
-  extension; aspect-preserving sizing, 96 DPI default, DPI metadata with
-  `ReadDPI`, `-1` DPI sizing, flow mode with automatic page breaks, negative
-  position control and image deduplication by content key. PNG/Go alpha is
-  written as an `/SMask`.
-- Links and navigation: external URL annotations, internal page link
-  annotations, nested bookmarks/outlines, page rotation and crop/trim/bleed/art
-  page boxes.
-- Headers and footers via callbacks with state save/restore and optional home
-  mode; page-count aliases (`AliasNbPages`) and arbitrary content aliases
-  (`RegisterAlias`) substituted at output time.
-- Metadata: title, author, subject, keywords, creator, producer, creation and
-  modification dates, document language. Non-ASCII metadata is emitted as
-  UTF-16BE text strings with BOM.
-- Deterministic output: `WithDeterministicOutput(true)` fixes timestamps so
-  identical operations produce identical bytes.
-- Explicit typed errors with sticky first-error semantics
-  (`ErrInvalidOption`, `ErrInvalidState`, `ErrInvalidPage`, `ErrInvalidFont`,
-  `ErrFontNotFound`, `ErrInvalidImage`, `ErrUnsupportedImage`, `ErrClosed`,
-  `ErrOutput`) compatible with `errors.Is` / `errors.As`.
-- Built-in Flate compression of content and non-passthrough streams, optional
-  `SetCompression(false)` for uncompressed streams.
-
-## Requirements
-
-- Go 1.22 or newer (uses standard library only; no CGo, no external modules).
-
-## Usage
-
-### Create and write a document
+## Quick start
 
 ```go
-doc, err := pdfgen.New(
-    pdfgen.WithUnit(pdfgen.UnitMillimeter),
-    pdfgen.WithPageFormat(pdfgen.PageA4),
-    pdfgen.WithOrientation(pdfgen.Portrait),
-    pdfgen.WithMargins(15, 15, 15),
-    pdfgen.WithAutoPageBreak(true, 18),
+package main
+
+import (
+	"log"
+
+	pdfgen "github.com/IvanDec0/go-pdfgen/pdfgen"
 )
-if err != nil {
-    return err
+
+func main() {
+	doc, err := pdfgen.New(
+		pdfgen.WithUnit(pdfgen.UnitMillimeter),
+		pdfgen.WithPageFormat(pdfgen.PageA4),
+		pdfgen.WithMargins(15, 15, 15),
+		pdfgen.WithAutoPageBreak(true, 18),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	doc.SetTitle("Quarterly report")
+	if err := doc.SetFont("Helvetica", "B", 18); err != nil {
+		log.Fatal(err)
+	}
+	if err := doc.AddPage(); err != nil {
+		log.Fatal(err)
+	}
+	doc.Text(15, 30, "Quarterly report")
+	if err := doc.SetFont("Helvetica", "", 11); err != nil {
+		log.Fatal(err)
+	}
+	doc.MultiCell(180, 6, "Generated with go-pdfgen.", pdfgen.MultiCellOptions{Align: pdfgen.AlignLeft})
+	if err := doc.Table(
+		[]string{"Region", "Revenue"},
+		[][]string{{"North", "$1.2M"}, {"South", "$850k"}},
+		pdfgen.TableOptions{RepeatHeader: true},
+	); err != nil {
+		log.Fatal(err)
+	}
+	if err := doc.OutputFileAndClose("report.pdf"); err != nil {
+		log.Fatal(err)
+	}
 }
-doc.SetTitle("Quarterly report")
-doc.SetCreator("Example")
-if err := doc.SetFont("Helvetica", "", 12); err != nil {
-    return err
-}
-if err := doc.AddPage(); err != nil {
-    return err
-}
-doc.Text(20, 30, "Hello, PDF")
-doc.CellFormat(60, 8, "Cell", pdfgen.CellOptions{
-    Border:    pdfgen.BorderFull,
-    Align:     pdfgen.AlignCenter,
-    Fill:      true,
-    LineBreak: pdfgen.LineBreakNext,
-})
-doc.MultiCell(80, 6, "Long paragraph text wraps automatically.", pdfgen.MultiCellOptions{
-    Border: pdfgen.BorderFull,
-    Align:  pdfgen.AlignJustify,
-})
-return doc.OutputFileAndClose("report.pdf")
 ```
 
 `Bytes()` returns the finalized PDF as a `[]byte`, `Output(io.Writer)` writes
-to any writer, and `OutputFileAndClose(path)` / `SaveFile(path)` write a file.
+to any writer, and `OutputFileAndClose(path)`/`SaveFile(path)` write a file.
 Calling `Bytes()` more than once returns the same cached bytes. After
-finalization, mutating operations return `ErrClosed`.
+finalization, mutating operations record `ErrClosed`. Errors are typed and
+sticky: the first error is stored on the document (`doc.Err()`) and returned by
+subsequent error-returning calls.
+
+## Building blocks
+
+- **Pages and geometry** — standard formats (A1–A6, Letter, Legal, Tabloid),
+  custom sizes, portrait/landscape, millimetres/centimetres/inches/points,
+  per-page format overrides (`AddPageFormat`), margins, cursor helpers, page
+  size/page count/page number accessors, rotation and page boxes.
+- **Text** — core PDF fonts (Helvetica, Times, Courier, Symbol,
+  ZapfDingbats; regular/bold/italic/bold-italic), embedded TrueType UTF-8
+  fonts with subsetting and TTC support, cells and wrapped `MultiCell`, text
+  state controls (character/word spacing, rise, horizontal scaling, render
+  mode), rotated text, `GetStringWidth`, font metrics and glyph coverage.
+- **Graphics** — lines, rectangles, rounded rectangles, circles, ellipses,
+  polygons, incremental paths, clipping regions and alpha/blend modes.
+- **Gradients** — linear (axial) and radial shadings with multiple color
+  stops, painted into rectangles, rounded rectangles, circles, ellipses and
+  polygons.
+- **Images** — JPEG/PNG/GIF and Go `image.Image` registration, DPI metadata,
+  aspect-preserving placement, flow mode, PNG/Go alpha soft masks and content
+  deduplication.
+- **Tables** — paginated data tables with header repetition, wrapping cells,
+  per-column width/alignment, zebra rows, borders, fills, padding, minimum row
+  heights and row splitting across pages.
+- **Barcodes** — Code128 with automatic A/B/C code-set switching, checksum,
+  vector bars, explicit width or module width and optional human-readable text.
+- **Annotations** — sticky notes, FreeText (with generated appearance),
+  highlight/underline/strike-out/squiggly markup, stamps (with generated
+  appearance), file attachments and Square/Circle annotations.
+- **Forms** — AcroForm text fields (single-line and multiline), checkboxes,
+  radio groups and dropdowns with generated appearance streams and field flags.
+- **Attachments** — document-level embedded files exposed through the
+  `/EmbeddedFiles` name tree with description and MIME type.
+- **Encryption** — standard security handler with AES-128 (V4/R4 AESV2) or
+  RC4-128 (V2/R3), user/owner passwords and granular permissions.
+- **Navigation and metadata** — URL and internal page links, nested
+  bookmarks/outlines, title/author/subject/keywords/creator/producer/dates,
+  language, custom metadata entries, page layout/page mode and viewer
+  preferences.
+- **Layout helpers** — header/footer callbacks with state save/restore, page
+  count aliases (`AliasNbPages`), arbitrary text aliases and deterministic
+  output.
+
+## Recipes
+
+### Tables
+
+```go
+style := pdfgen.DefaultTableStyle()
+style.FontSize = 9
+style.HeaderFontSize = 9
+style.Zebra = true
+style.Padding = 1.5
+
+err := doc.Table(
+	[]string{"Product", "Description", "Units", "Revenue"},
+	rows,
+	pdfgen.TableOptions{
+		Columns: []pdfgen.TableColumn{
+			{Width: 40, Align: pdfgen.AlignLeft},
+			{Align: pdfgen.AlignLeft},
+			{Width: 22, Align: pdfgen.AlignRight},
+			{Width: 30, Align: pdfgen.AlignRight},
+		},
+		Style:        &style,
+		RepeatHeader: true,
+	},
+)
+```
+
+Columns with zero width share remaining width evenly. Rows move to the next
+page when they do not fit and split line by line when taller than a page. The
+cursor ends at the left margin below the table.
+
+### Text state and rotation
+
+```go
+doc.SetCharSpacing(0.2)
+doc.SetWordSpacing(0.5)
+doc.SetTextRise(1)
+doc.SetHorzScaling(110)
+doc.SetTextRenderMode(pdfgen.TextRenderFillStroke)
+doc.Text(20, 40, "Styled text")
+doc.SetCharSpacing(0)
+doc.SetWordSpacing(0)
+doc.SetTextRise(0)
+doc.SetHorzScaling(100)
+doc.SetTextRenderMode(pdfgen.TextRenderFill)
+doc.TextRotated(20, 80, 45, "Rotated label")
+```
 
 ### Embedded TrueType UTF-8 fonts
 
 ```go
 fontData, err := os.ReadFile("NotoSans-Regular.ttf")
 if err != nil {
-    return err
+	return err
 }
 if err := doc.AddUTF8FontFromBytes("Noto", "", fontData); err != nil {
-    return err
+	return err
 }
 if err := doc.SetFont("Noto", "", 12); err != nil {
-    return err
+	return err
 }
 doc.Text(20, 40, "Café — 日本語 ñandú")
 ```
 
-Fonts are subset at output time to the glyphs actually measured and drawn, with
-digits always retained for page-count aliases. Style strings are `""`, `"B"`,
-`"I"`, `"BI"` (and `"U"` / `"S"` modifiers are accepted when selecting core
-fonts where applicable). Registering the same family/style twice is a no-op.
+Fonts are subset at output time to the glyphs actually measured and drawn,
+with digits retained for page-count aliases. `AddUTF8FontFile` and
+`AddUTF8FontReader` register from paths and readers; TTC collections use the
+first face. `HasGlyph` supports fallback chains.
+
+### Gradients
+
+```go
+err := doc.GradientRect(15, 15, 180, 28, pdfgen.Gradient{
+	Kind: pdfgen.GradientLinear,
+	X1:   15, Y1: 15, X2: 195, Y2: 15,
+	Stops: []pdfgen.GradientStop{
+		{Offset: 0, Color: pdfgen.RGB(20, 60, 110)},
+		{Offset: 0.5, Color: pdfgen.RGB(40, 130, 160)},
+		{Offset: 1, Color: pdfgen.RGB(70, 190, 150)},
+	},
+	Extend: true,
+})
+```
+
+Radial gradients use `Kind: pdfgen.GradientRadial` with center `(X1, Y1)`
+radius `R1` to center `(X2, Y2)` radius `R2`. `GradientRoundedRect`,
+`GradientCircle`, `GradientEllipse` and `GradientPolygon` paint the same
+shadings into other shapes. Stops must start at 0, end at 1 and increase
+strictly; identical shadings share one resource.
+
+### Code128 barcodes
+
+```go
+err := doc.Code128(15, 60, "ORDER-2026-0042", pdfgen.BarcodeOptions{
+	Width:      60,
+	Height:     15,
+	ShowText:   true,
+	FontFamily: "Helvetica",
+	FontSize:   9,
+	Color:      pdfgen.Black,
+})
+```
+
+`Width` sets the overall symbol width; when zero, `ModuleWidth` (default about
+0.33 mm) sets the narrow bar width. Data must be ASCII. Quiet zones are not
+added automatically—leave about ten modules of clear space around the symbol.
+
+### Annotations
+
+```go
+err := doc.AddAnnotation(pdfgen.Annotation{
+	Type:     pdfgen.AnnotationText,
+	X:        20, Y: 30, Width: 8, Height: 8,
+	Contents: "Please review this section",
+	Title:    "Reviewer",
+	Icon:     "Comment",
+	Open:     true,
+})
+_ = doc.AddAnnotation(pdfgen.Annotation{
+	Type:     pdfgen.AnnotationHighlight,
+	X:        20, Y: 45, Width: 80, Height: 6,
+	Contents: "Highlighted text",
+	Opacity:  0.5,
+})
+_ = doc.AddNote(195, 25, "Shortcut for sticky notes")
+_ = doc.AddHighlight(20, 60, 60, 5, "Shortcut for highlights")
+```
+
+Supported types: `AnnotationText`, `AnnotationFreeText` (generated
+appearance), `AnnotationHighlight`, `AnnotationUnderline`, `AnnotationStrikeOut`,
+`AnnotationSquiggly`, `AnnotationStamp` (generated appearance),
+`AnnotationFileAttachment` (`FileName`/`FileData`), `AnnotationSquare` and
+`AnnotationCircle`. Use `Title`, `Subject`, `Icon`, `Color`, `InteriorColor`,
+`Opacity`, `BorderWidth`, `Open` and `FontSize` to control them.
+
+### Interactive forms
+
+```go
+_ = doc.AddFormField(pdfgen.FormField{
+	Name: "full_name", Type: pdfgen.FormFieldText,
+	X: 15, Y: 40, Width: 120, Height: 10, Required: true,
+})
+_ = doc.AddFormField(pdfgen.FormField{
+	Name: "comments", Type: pdfgen.FormFieldText,
+	X: 15, Y: 58, Width: 170, Height: 22, Multiline: true,
+})
+plan := pdfgen.FormField{Name: "plan", Type: pdfgen.FormFieldRadio, X: 15, Y: 87, Width: 5, Height: 5, Option: "Basic"}
+_ = doc.AddFormField(plan)
+plan.X, plan.Option, plan.Checked = 30, "Pro", true
+_ = doc.AddFormField(plan)
+_ = doc.AddFormField(pdfgen.FormField{
+	Name: "country", Type: pdfgen.FormFieldDropdown,
+	X: 95, Y: 87, Width: 60, Height: 10,
+	Options: []string{"Argentina", "Uruguay", "Chile"}, Value: "Argentina",
+})
+_ = doc.AddFormField(pdfgen.FormField{
+	Name: "terms", Type: pdfgen.FormFieldCheckbox,
+	X: 15, Y: 107, Width: 6, Height: 6, Required: true,
+})
+```
+
+Radio buttons with the same `Name` form one group; each needs a unique
+`Option` and at most one can be `Checked`. Checkboxes use `Option` as the
+export state (default `"Yes"`). Dropdowns require `Options` and an optional
+`Value` matching one of them. Appearance streams and the catalog `/AcroForm`
+dictionary are generated automatically.
+
+### Embedded attachments
+
+```go
+err := doc.AddAttachment(pdfgen.Attachment{
+	Name:        "report.csv",
+	Description: "Raw report data",
+	MIMEType:    "text/csv",
+	Data:        csvBytes,
+})
+// Convenience for a named file:
+_ = doc.AttachFile("notes.txt", []byte("Generated by go-pdfgen.\n"))
+```
+
+Attachments are written as Filespec/EmbeddedFile objects in a sorted
+`/EmbeddedFiles` name tree. Names must be unique and non-empty.
+
+### Encryption and permissions
+
+```go
+permissions := pdfgen.Permissions{
+	Print: true, Copy: true, Accessibility: true,
+}
+doc, err := pdfgen.New(
+	pdfgen.WithEncryption(pdfgen.EncryptionOptions{
+		UserPassword:  "reader",
+		OwnerPassword: "owner",
+		Algorithm:     pdfgen.EncryptionAES128,
+		Permissions:   &permissions,
+	}),
+)
+```
+
+Algorithms: `EncryptionAES128` (default, V4/R4 AESV2) and `EncryptionRC4_128`
+(V2/R3, for legacy viewers). A nil `Permissions` pointer allows everything;
+`DefaultPermissions()` returns all-allowed and the zero value denies all. If
+`OwnerPassword` is empty the user password is used as owner password.
+`SetEncryption` configures encryption after construction. Every string and
+stream is encrypted; embedded files, annotations and form appearances work
+under encryption.
 
 ### Images
 
 ```go
 if err := doc.RegisterImageBytes("chart", pngBytes, pdfgen.ImageOptions{
-    ImageType: pdfgen.ImageTypePNG,
-    ReadDPI:   true,
+	ImageType: pdfgen.ImageTypePNG,
+	ReadDPI:   true,
 }); err != nil {
-    return err
+	return err
 }
 if err := doc.ImageOptions("chart", 20, 60, 100, 0, false, pdfgen.ImageOptions{}); err != nil {
-    return err
+	return err
 }
 ```
 
 `Image(name, x, y, w, h, flow, opts...)` is a convenience wrapper around
-`ImageOptions`. A zero width/height places the image at 96 DPI; a zero width or
-height preserves the aspect ratio; `-1` uses the image's embedded DPI; a
-negative dimension (other than `-1`) treats its absolute value as the desired
-DPI. `flow=true` draws at the current cursor and advances by the image height,
-breaking pages as needed. `AllowNegativePosition` preserves negative `x` values
-used for clipped/cover image layouts.
+`ImageOptions`. A zero width/height places the image at 96 DPI; a zero width
+or height preserves the aspect ratio; `-1` uses the embedded DPI; a negative
+dimension other than `-1` treats its absolute value as the desired DPI.
+`flow=true` draws at the cursor and advances by the height, breaking pages as
+needed. `AllowNegativePosition` keeps negative `x` for clipped/cover layouts.
 
-### Shapes, clipping and transparency
+### Shapes, clipping, transparency and gradients
 
 ```go
 doc.SetFillColor(pdfgen.RGB(230, 240, 250))
@@ -191,7 +354,7 @@ doc.Rect(20, 20, 40, 20, pdfgen.PaintFillStroke)
 doc.RoundedRect(70, 20, 40, 20, 3, "", pdfgen.PaintFill)
 doc.Circle(30, 60, 10, pdfgen.PaintStroke)
 doc.Ellipse(70, 60, 15, 8, 30, pdfgen.PaintFill)
-doc.Polygon([]pdfgen.Point{{20, 80}, {40, 90}, {30, 100}}, pdfgen.PaintFillStroke)
+doc.Polygon([]pdfgen.Point{{X: 20, Y: 80}, {X: 40, Y: 90}, {X: 30, Y: 100}}, pdfgen.PaintFillStroke)
 
 doc.SetAlpha(0.5, 0.25, pdfgen.BlendMultiply)
 doc.ClipRect(80, 60, 30, 20, false)
@@ -201,9 +364,9 @@ doc.ClipEnd()
 
 Every clipping region opened with `ClipRect`, `ClipRoundedRect`, `ClipCircle`,
 `ClipEllipse` or `ClipPolygon` must be closed with `ClipEnd` before adding
-pages or finalizing; an unbalanced clip is reported as `ErrInvalidState`.
+pages or finalizing; an unbalanced clip records `ErrInvalidState`.
 
-### Links, bookmarks, page boxes and metadata
+### Links, bookmarks, page boxes and catalog options
 
 ```go
 doc.LinkString(20, 30, 100, 8, "https://example.com")
@@ -213,48 +376,56 @@ doc.AddBookmark(1, "Details", 2, 10)
 doc.SetPageBox("crop", 10, 10, 100, 150)
 doc.SetPageRotation(90)
 doc.SetLanguage("es-AR")
+_ = doc.SetPageLayout(pdfgen.PageLayoutTwoColumnLeft)
+_ = doc.SetPageMode(pdfgen.PageModeFullScreen)
+doc.SetViewerPreferences(pdfgen.ViewerPreferences{
+	HideToolbar: true, FitWindow: true, DisplayDocTitle: true,
+})
+doc.SetCustomMetadata("Department", "Engineering")
 ```
 
 `AddBookmark(level, title, page, top)` builds nested outlines by level.
 `SetPageBox` supports `trim`, `crop`, `bleed` and `art` (optionally suffixed
 with `box`) and applies to the current and following pages. `SetCropBox` is a
-convenience wrapper.
+convenience wrapper. `PageLayout`, `PageMode` and `ViewerPreferences` control
+the generated catalog entries. Custom metadata keys are written as extra info
+dictionary text strings.
 
-### Headers, footers and page count aliases
+### Headers, footers and aliases
 
 ```go
 doc.AliasNbPages("{nb}")
 doc.SetHeaderFuncMode(func() {
-    doc.SetFont("Helvetica", "", 9)
-    doc.SetXY(15, 5)
-    doc.CellFormat(0, 6, "Header", pdfgen.CellOptions{Align: pdfgen.AlignCenter})
+	_ = doc.SetFont("Helvetica", "", 9)
+	doc.SetXY(15, 5)
+	doc.CellFormat(0, 6, "Header", pdfgen.CellOptions{Align: pdfgen.AlignCenter})
 }, true)
 doc.SetFooterFunc(func() {
-    doc.SetFont("Helvetica", "", 9)
-    doc.SetXY(15, -10)
-    doc.Cell(0, 6, fmt.Sprintf("Page %d of {nb}", doc.PageNo()))
+	_ = doc.SetFont("Helvetica", "", 9)
+	doc.SetXY(15, -10)
+	doc.Cell(0, 6, fmt.Sprintf("Page %d of {nb}", doc.PageNo()))
 })
 ```
 
 Headers run on each new page, footers on page changes and at finalization.
-Their drawing state (colors, line style, font) is saved and restored. With
-`homeMode=true`, the cursor returns to the left/top margin after the header.
+Their drawing state is saved and restored. With `homeMode=true`, the cursor
+returns to the left/top margin after the header.
 
 ### Deterministic output
 
 ```go
 doc, err := pdfgen.New(
-    pdfgen.WithPageFormat(pdfgen.PageA4),
-    pdfgen.WithDeterministicOutput(true),
+	pdfgen.WithPageFormat(pdfgen.PageA4),
+	pdfgen.WithDeterministicOutput(true),
 )
 ```
 
 With deterministic output enabled and no explicit dates, creation and
 modification timestamps are fixed so repeated generation of the same content
-produces byte-identical PDFs. `SetCreationDate` and `SetModificationDate`
-override timestamps explicitly.
+produces byte-identical PDFs. When deterministic mode is combined with
+encryption, the trailer file ID and AES IVs are also derived deterministically.
 
-## Option reference
+## Options
 
 `New` accepts functional options applied over `DefaultConfig()` (A4 portrait,
 millimetres, 10 mm left/top/right margins, auto page break at 20 mm, Flate
@@ -272,26 +443,130 @@ compression enabled):
 - `WithCompression(enabled)` — Flate compression toggle.
 - `WithMetadata(Metadata)` — initial info dictionary and document language.
 - `WithDeterministicOutput(enabled)` — fixed timestamps for reproducible bytes.
+- `WithEncryption(EncryptionOptions)` — standard PDF encryption.
 
 Enums and types are re-exported: `Color`/`RGB`/`Black`/`White`, `Align`,
 `Border`, `LineBreak`, `PaintStyle`, `LineCap`, `LineJoin`, `BlendMode`,
-`ImageType`, `ImageOptions`, `CellOptions`, `MultiCellOptions`,
-`FontDescriptor`, `Metadata`, `Margins`, `Size`, `Point`, `Config`.
+`ImageType`, `ImageOptions`, `CellOptions`, `MultiCellOptions`, `TableColumn`,
+`TableStyle`/`TableOptions`/`DefaultTableStyle`, `BarcodeOptions`,
+`Gradient`/`GradientStop`/`GradientKind`, `Annotation`/`AnnotationType`,
+`Attachment`, `FormField`/`FormFieldType`, `EncryptionOptions`/
+`EncryptionAlgorithm`/`Permissions`/`DefaultPermissions`, `PageLayout`,
+`PageMode`, `ViewerPreferences`, `TextRenderMode`, `FontDescriptor`, `Metadata`,
+`Margins`, `Size`, `Point`, `Config`.
 
-## Tests and benchmarks
+## Lifecycle, concurrency and determinism
 
-```sh
-go test ./pdfgen/...
-go test -race ./pdfgen/...
-go test ./pdfgen -bench . -run '^$'
+- A `Document` is mutable and **not safe for concurrent use**; create one per
+  goroutine. Independent documents can be generated concurrently.
+- Output is lazy: pages, fonts, images, annotations, forms, attachments and
+  resources are serialized when `Bytes`, `Output`, `OutputFileAndClose` or
+  `SaveFile` is called.
+- `Err()` returns the first sticky error. Validation failures record typed
+  errors wrapping sentinels such as `ErrInvalidOption`, `ErrInvalidState`,
+  `ErrInvalidPage`, `ErrInvalidFont`, `ErrFontNotFound`, `ErrInvalidImage`,
+  `ErrUnsupportedImage`, `ErrClosed` and `ErrOutput`.
+- `WithDeterministicOutput(true)` fixes timestamps and resource ordering for
+  byte-identical output. Fonts, images and shadings are written in
+  deterministic registration order and resources use sorted keys.
+
+## Architecture
+
+The public package lives in `pdfgen/`; there are no Go files at the repository
+root. Dependencies flow inward:
+
+```
+core <- pdfobj, font, image, security, barcode <- engine <- pdfgen
 ```
 
-The test suite is standalone and uses only the standard library. It validates
-PDF xref/trailer consistency, page formats/units, metadata and deterministic
-output, core-font WinAnsi text and cell/multicell wrapping, auto page breaks,
-headers/footers/aliases, embedded TrueType subsetting and UTF-16 text,
-PNG/JPEG/GIF/alpha images with deduplication and placement transforms, shapes,
-paths, clipping, alpha ExtGState, links, bookmarks, page boxes/rotation, error
-semantics and concurrent independent document generation. A small subset of
-Noto Sans (SIL Open Font License, see `testdata/OFL-1.1.txt`) is included as
+- `pdfgen/` — thin public facade of type aliases, constants, constructors and
+  options (`Document` aliases the engine type).
+- `internal/core/` — pure domain model: units, formats, colors, options,
+  metadata, table/annotation/form/gradient/barcode/encryption types and typed
+  errors.
+- `internal/pdfobj/` — PDF object writer: indirect objects, dictionaries and
+  streams, Flate compression, classic xref table, trailer, name/string/hex/
+  UTF-16 formatting, string/stream encryption hooks.
+- `internal/font/` — core font metrics/WinAnsi encoding and TrueType parsing
+  (head, hhea, maxp, hmtx, cmap 4/12, name, OS/2, post, loca, glyf) with
+  subsetting preserving glyph IDs.
+- `internal/image/` — JPEG/PNG/GIF/Go image normalization to PDF image
+  XObjects, soft masks and DPI parsing.
+- `internal/security/` — PDF standard security handler: key derivation,
+  owner/user entries, RC4-128 and AES-128 object encryption, permissions.
+- `internal/barcode/` — Code128 symbol encoding and module patterns.
+- `internal/engine/` — document orchestration: pages, graphics state, fonts,
+  text, tables, images, shapes, gradients, annotations, forms, attachments,
+  barcodes, encryption and final serialization.
+
+## Compatibility and known limits
+
+- **Pure Go, stdlib only**: no CGo and no external dependencies.
+- **PDF 1.7, classic xref**: classic cross-reference table, no object streams
+  or linearization.
+- **Write-only**: the library generates new PDFs; it does not parse, edit or
+  merge existing PDFs.
+- **Core and TrueType fonts**: core fonts are limited to WinAnsiEncoding;
+  embedded TrueType supports BMP UTF-8 with Identity-H subsetting. Complex
+  shaping (Arabic/Indic ligatures), OpenType CFF outlines and variable fonts
+  are not implemented.
+- **Encryption**: Standard Security Handler revisions 3/4 with RC4-128 and
+  AES-128 only. AES-256 (V5/R6), public-key encryption and digital signatures
+  are not implemented. Passwords use PDFDocEncoding-like single-byte
+  conversion (Latin-1) with UTF-8 fallback for other runes.
+- **Forms**: fields are created with initial values and appearance streams;
+  form calculation scripts, validation scripts and XFDF/FDF import/export are
+  not implemented.
+- **Code128**: ASCII data only; other symbologies (EAN, Code39, QR, Data
+  Matrix) are not implemented. Quiet zones are caller-provided space.
+- **Gradients**: axial and radial shadings painted into the provided shape
+  primitives; stroke gradients, mesh shadings and pattern fills are not
+  implemented.
+- **Images**: JPEG passthrough (DCTDecode), PNG/Go raster data, GIF first
+  frame; SVG, WebP and JPEG 2000 are not implemented.
+- **Tables**: text-only cell content (no images inside cells); styling is
+  table-wide with per-column alignment and width.
+- **Annotations**: appearance streams are generated for FreeText and Stamp;
+  other annotation types rely on viewer-native rendering and standard
+  properties.
+
+## Examples
+
+Runnable programs live in `examples/`:
+
+```sh
+go run ./examples/basic /tmp/basic.pdf
+go run ./examples/report /tmp/report.pdf
+go run ./examples/form /tmp/interactive.pdf   # user password: reader
+```
+
+`pdfgen/example_test.go` contains godoc examples (`ExampleNew`,
+`ExampleDocument_Table`, `ExampleDocument_Code128`, `ExampleWithEncryption`).
+
+## Development
+
+```sh
+gofmt -l .                      # must print nothing
+go vet ./...                    # must pass
+go test ./... -count=1
+go test -race ./...
+go test ./... -bench . -run '^$'
+```
+
+Tests are organized by layer: domain types/options in `internal/core`, PDF
+object primitives and encryption hooks in `internal/pdfobj`, fonts in
+`internal/font`, images in `internal/image`, security algorithms in
+`internal/security`, barcode encoding in `internal/barcode`, and public facade
+contracts, examples, benchmarks and generated-PDF assertions in `pdfgen/`.
+The test suite uses only the standard library. A small subset of Noto Sans
+(SIL Open Font License, see `pdfgen/testdata/OFL-1.1.txt`) is included as
 testdata for embedded-font tests.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Issues and pull requests are welcome;
+keep the standard-library-only constraint and layer boundaries intact.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 IvanDec0.
