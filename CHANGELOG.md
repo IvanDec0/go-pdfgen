@@ -43,6 +43,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   multiline), checkboxes with custom export values, grouped radio buttons and
   dropdowns, with generated appearance streams, field flags (`ReadOnly`,
   `Required`), colors, fonts and a catalog `/AcroForm` dictionary.
+- Standard PDF encryption via `WithEncryption`/`SetEncryption` with AES-128
+  (V4/R4 AESV2) or RC4-128 (V2/R3), user/owner passwords, granular
+  `Permissions` (print, copy, modify, annotate, forms, accessibility, assemble,
+  high-quality print) and deterministic encrypted output when deterministic
+  mode is enabled. All object strings and streams are encrypted; embedded files,
+  annotations and form appearances are preserved under encryption.
 
 ## [v0.1.0]
 

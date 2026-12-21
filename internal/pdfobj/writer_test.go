@@ -85,3 +85,61 @@ func TestPDFValueFormatting(t *testing.T) {
 		t.Errorf("TextString ascii = %q", got)
 	}
 }
+
+type reversingEncrypter struct{}
+
+func (reversingEncrypter) EncryptString(_ int, plain []byte) []byte {
+	out := make([]byte, len(plain))
+	for i, b := range plain {
+		out[len(plain)-1-i] = b
+	}
+	return out
+}
+
+func (reversingEncrypter) EncryptStream(_ int, plain []byte) []byte {
+	return append([]byte("ENC:"), plain...)
+}
+
+func TestBuilderEncryptionHook(t *testing.T) {
+	b := NewBuilder(false)
+	root := b.Reserve()
+	dictObj := b.Reserve()
+	streamObj := b.Reserve()
+	encryptObj := b.Reserve()
+	b.SetObject(root, "<< /Type /Catalog >>")
+	b.SetObject(dictObj, `<< /Title (Hello \(nested\)) /Hex <4142> /Nested << /S (x) >> >>`)
+	b.SetStream(streamObj, `/Type /Test /Label (abc)`, []byte("payload"))
+	b.SetObject(encryptObj, `<< /Filter /Standard /O (owner) >>`)
+	b.SetEncrypter(reversingEncrypter{}, encryptObj)
+	b.SetRoot(root)
+	b.SetTrailerExtra("/ID [<AA> <AA>] /Encrypt " + encryptObj.String())
+
+	data, err := b.Bytes()
+	if err != nil {
+		t.Fatalf("Bytes: %v", err)
+	}
+	text := string(data)
+	reverse := func(s string) string {
+		r := []byte(s)
+		for i, j := 0, len(r)-1; i < j; i, j = i+1, j-1 {
+			r[i], r[j] = r[j], r[i]
+		}
+		return string(r)
+	}
+	for _, want := range []string{
+		"/Title " + HexString([]byte(reverse("Hello (nested)"))),
+		"/Hex " + HexString([]byte(reverse("AB"))),
+		"/Nested << /S " + HexString([]byte(reverse("x"))) + " >> >>",
+		"<< /Length 11 /Type /Test /Label " + HexString([]byte(reverse("abc"))) + ">>",
+		"stream\nENC:payload\nendstream",
+		`<< /Filter /Standard /O (owner) >>`,
+		"/ID [<AA> <AA>] /Encrypt 4 0 R",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("encrypted PDF missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "(Hello") || strings.Contains(text, "(abc)") || strings.Contains(text, "(AB)") {
+		t.Errorf("plaintext string leaked:\n%s", text)
+	}
+}

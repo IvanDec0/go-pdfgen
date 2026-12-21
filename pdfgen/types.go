@@ -216,6 +216,23 @@ const (
 // FormField describes an interactive AcroForm field.
 type FormField = core.FormField
 
+// EncryptionAlgorithm selects the standard security handler cipher.
+type EncryptionAlgorithm = core.EncryptionAlgorithm
+
+const (
+	EncryptionAES128  EncryptionAlgorithm = core.EncryptionAES128
+	EncryptionRC4_128 EncryptionAlgorithm = core.EncryptionRC4_128
+)
+
+// Permissions controls what users may do with an encrypted PDF.
+type Permissions = core.Permissions
+
+// DefaultPermissions returns permissions allowing every operation.
+func DefaultPermissions() Permissions { return core.DefaultPermissions() }
+
+// EncryptionOptions configures standard PDF encryption.
+type EncryptionOptions = core.EncryptionOptions
+
 // FontDescriptor exposes font metrics in 1000-unit glyph space.
 type FontDescriptor = core.FontDescriptor
 
@@ -318,3 +335,7 @@ func WithMetadata(meta Metadata) Option { return core.WithMetadata(meta) }
 func WithDeterministicOutput(enabled bool) Option {
 	return core.WithDeterministicOutput(enabled)
 }
+
+// WithEncryption enables standard PDF encryption with the given passwords,
+// algorithm and permissions.
+func WithEncryption(opts EncryptionOptions) Option { return core.WithEncryption(opts) }

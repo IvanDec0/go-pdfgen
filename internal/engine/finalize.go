@@ -83,7 +83,21 @@ func (d *Document) finalize() ([]byte, error) {
 		pageContents[i] = data
 	}
 
+	encryptionHandler, err := d.encryptionHandler()
+	if err != nil {
+		return nil, err
+	}
+
 	b := pdfobj.NewBuilder(d.compression)
+	var encryptRef pdfobj.Ref
+	if encryptionHandler != nil {
+		encryptRef = b.Reserve()
+		b.SetObject(encryptRef, encryptionHandler.EncryptDictionary())
+		b.SetEncrypter(encryptionHandler, encryptRef)
+		fileID := encryptionHandler.FileID()
+		b.SetTrailerExtra(fmt.Sprintf("/ID [%s %s] /Encrypt %s",
+			pdfobj.HexString(fileID), pdfobj.HexString(fileID), encryptRef))
+	}
 	catalogRef := b.Reserve()
 	pagesRef := b.Reserve()
 	resourcesRef := b.Reserve()

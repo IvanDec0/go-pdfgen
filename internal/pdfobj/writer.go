@@ -23,9 +23,18 @@ type Ref int
 func (r Ref) String() string { return strconv.Itoa(int(r)) + " 0 R" }
 
 type object struct {
-	body   string
-	stream []byte
-	dict   string
+	body        string
+	stream      []byte
+	dictEntries string
+	hasStream   bool
+}
+
+// Encrypter transforms plaintext strings and stream data for an indirect
+// object. Ciphertext returned for strings is hexadecimal-encoded by the
+// builder; stream ciphertext is written raw and becomes the stream /Length.
+type Encrypter interface {
+	EncryptString(objNum int, plain []byte) []byte
+	EncryptStream(objNum int, plain []byte) []byte
 }
 
 // Builder accumulates indirect objects and serializes them with a classic
@@ -37,6 +46,8 @@ type Builder struct {
 	root, info   Ref
 	trailerExtra string
 	version      string
+	encrypter    Encrypter
+	encryptSkip  Ref
 }
 
 // NewBuilder creates a PDF 1.7 builder. When compress is true SetStream
@@ -80,8 +91,11 @@ func (b *Builder) SetStream(id Ref, extraDict string, raw []byte) {
 // (for example /DCTDecode or pre-compressed /FlateDecode image data).
 func (b *Builder) SetEncodedStream(id Ref, dictEntries string, encoded []byte) {
 	b.ensure(id)
-	dict := fmt.Sprintf("<< /Length %d %s>>", len(encoded), strings.TrimSpace(dictEntries))
-	b.objects[int(id)] = &object{dict: dict, stream: encoded}
+	b.objects[int(id)] = &object{
+		stream:      encoded,
+		dictEntries: strings.TrimSpace(dictEntries),
+		hasStream:   true,
+	}
 }
 
 // Compress returns zlib-compressed data using a fast compression level.
@@ -110,6 +124,13 @@ func (b *Builder) SetInfo(info Ref) { b.info = info }
 // SetTrailerExtra appends raw entries to the trailer dictionary.
 func (b *Builder) SetTrailerExtra(entries string) { b.trailerExtra = strings.TrimSpace(entries) }
 
+// SetEncrypter enables encryption of object strings and streams. The object
+// identified by skip (typically the /Encrypt dictionary) is written verbatim.
+func (b *Builder) SetEncrypter(enc Encrypter, skip Ref) {
+	b.encrypter = enc
+	b.encryptSkip = skip
+}
+
 // Bytes serializes the complete PDF document.
 func (b *Builder) Bytes() ([]byte, error) {
 	if b.root == 0 {
@@ -129,18 +150,28 @@ func (b *Builder) Bytes() ([]byte, error) {
 		obj := b.objects[id]
 		offsets[id] = out.Len()
 		fmt.Fprintf(&out, "%d 0 obj\n", id)
-		if obj.stream == nil && obj.dict == "" {
-			out.WriteString(obj.body)
+		if !obj.hasStream {
+			body := obj.body
+			if b.encrypter != nil && Ref(id) != b.encryptSkip {
+				body = transformStrings(body, func(plain []byte) []byte { return b.encrypter.EncryptString(id, plain) })
+			}
+			out.WriteString(body)
 			out.WriteString("\nendobj\n")
 			continue
 		}
-		if obj.dict != "" {
-			out.WriteString(obj.dict)
-		} else {
-			out.WriteString("<<>>")
+		streamData := obj.stream
+		entries := obj.dictEntries
+		if b.encrypter != nil && Ref(id) != b.encryptSkip {
+			streamData = b.encrypter.EncryptStream(id, streamData)
+			entries = transformStrings(entries, func(plain []byte) []byte { return b.encrypter.EncryptString(id, plain) })
 		}
-		out.WriteString("\nstream\n")
-		out.Write(obj.stream)
+		if entries == "" {
+			fmt.Fprintf(&out, "<< /Length %d >>\n", len(streamData))
+		} else {
+			fmt.Fprintf(&out, "<< /Length %d %s>>\n", len(streamData), entries)
+		}
+		out.WriteString("stream\n")
+		out.Write(streamData)
 		out.WriteString("\nendstream\nendobj\n")
 	}
 
@@ -271,4 +302,153 @@ func TextString(s string) string {
 		raw[3+i*2] = byte(u)
 	}
 	return HexString(raw)
+}
+
+// transformStrings replaces every PDF string token in text with its encrypted
+// hexadecimal representation. Dictionary delimiters (<< >>) are preserved.
+func transformStrings(text string, encrypt func([]byte) []byte) string {
+	var out strings.Builder
+	out.Grow(len(text))
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c == '(' {
+			if decoded, next, ok := parseLiteralString(text, i); ok {
+				out.WriteString(HexString(encrypt(decoded)))
+				i = next
+				continue
+			}
+		}
+		if c == '<' {
+			if i+1 < len(text) && text[i+1] == '<' {
+				out.WriteString("<<")
+				i += 2
+				continue
+			}
+			if decoded, next, ok := parseHexString(text, i); ok {
+				out.WriteString(HexString(encrypt(decoded)))
+				i = next
+				continue
+			}
+		}
+		if c == '>' && i+1 < len(text) && text[i+1] == '>' {
+			out.WriteString(">>")
+			i += 2
+			continue
+		}
+		out.WriteByte(c)
+		i++
+	}
+	return out.String()
+}
+
+func parseLiteralString(text string, start int) ([]byte, int, bool) {
+	depth := 1
+	i := start + 1
+	decoded := make([]byte, 0, 16)
+	for i < len(text) {
+		c := text[i]
+		if c == '\\' {
+			i++
+			if i >= len(text) {
+				return nil, i, false
+			}
+			switch text[i] {
+			case 'n':
+				decoded = append(decoded, '\n')
+				i++
+			case 'r':
+				decoded = append(decoded, '\r')
+				i++
+			case 't':
+				decoded = append(decoded, '\t')
+				i++
+			case 'b':
+				decoded = append(decoded, '\b')
+				i++
+			case 'f':
+				decoded = append(decoded, '\f')
+				i++
+			case '(', ')', '\\':
+				decoded = append(decoded, text[i])
+				i++
+			case '\r':
+				i++
+				if i < len(text) && text[i] == '\n' {
+					i++
+				}
+			case '\n':
+				i++
+			default:
+				if text[i] >= '0' && text[i] <= '7' {
+					value := 0
+					count := 0
+					for i < len(text) && count < 3 && text[i] >= '0' && text[i] <= '7' {
+						value = value*8 + int(text[i]-'0')
+						i++
+						count++
+					}
+					decoded = append(decoded, byte(value))
+				} else {
+					decoded = append(decoded, text[i])
+					i++
+				}
+			}
+			continue
+		}
+		if c == '(' {
+			depth++
+			decoded = append(decoded, c)
+			i++
+			continue
+		}
+		if c == ')' {
+			depth--
+			i++
+			if depth == 0 {
+				return decoded, i, true
+			}
+			decoded = append(decoded, c)
+			continue
+		}
+		decoded = append(decoded, c)
+		i++
+	}
+	return nil, i, false
+}
+
+func parseHexString(text string, start int) ([]byte, int, bool) {
+	i := start + 1
+	decoded := make([]byte, 0, 8)
+	high := -1
+	for i < len(text) {
+		c := text[i]
+		if c == '>' {
+			if high >= 0 {
+				decoded = append(decoded, byte(high<<4))
+			}
+			return decoded, i + 1, true
+		}
+		var nibble int
+		switch {
+		case c >= '0' && c <= '9':
+			nibble = int(c - '0')
+		case c >= 'a' && c <= 'f':
+			nibble = int(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			nibble = int(c-'A') + 10
+		case c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == 0:
+			i++
+			continue
+		default:
+			return nil, i, false
+		}
+		if high < 0 {
+			high = nibble
+		} else {
+			decoded = append(decoded, byte(high<<4|nibble))
+			high = -1
+		}
+		i++
+	}
+	return nil, i, false
 }

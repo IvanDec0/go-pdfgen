@@ -130,6 +130,7 @@ type Document struct {
 	creationDate  time.Time
 	modDate       time.Time
 	deterministic bool
+	encryption    *core.EncryptionOptions
 
 	headerFunc     func()
 	footerFunc     func()
@@ -245,6 +246,11 @@ func New(cfg core.Config) (*Document, error) {
 		fontSizePt:     12,
 		horzScaling:    100,
 	}
+	encryption, err := normalizeEncryptionOptions(cfg.Encryption)
+	if err != nil {
+		return nil, err
+	}
+	d.encryption = encryption
 	return d, nil
 }
 

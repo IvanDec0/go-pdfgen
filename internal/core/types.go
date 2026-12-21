@@ -2,6 +2,49 @@ package core
 
 import "fmt"
 
+// EncryptionAlgorithm selects the standard security handler cipher. The zero
+// value defaults to AES-128.
+type EncryptionAlgorithm string
+
+const (
+	// EncryptionAES128 uses PDF V4/R4 with AES-128 (AESV2 crypt filter).
+	EncryptionAES128 EncryptionAlgorithm = "aes-128"
+	// EncryptionRC4_128 uses PDF V2/R3 with 128-bit RC4 for legacy viewers.
+	EncryptionRC4_128 EncryptionAlgorithm = "rc4-128"
+)
+
+// Permissions controls what users are allowed to do with an encrypted PDF.
+// The zero value denies every permission; use DefaultPermissions to allow all.
+type Permissions struct {
+	Print            bool
+	Modify           bool
+	Copy             bool
+	Annotate         bool
+	FillForms        bool
+	Accessibility    bool
+	Assemble         bool
+	HighQualityPrint bool
+}
+
+// DefaultPermissions returns permissions that allow every operation.
+func DefaultPermissions() Permissions {
+	return Permissions{
+		Print: true, Modify: true, Copy: true, Annotate: true,
+		FillForms: true, Accessibility: true, Assemble: true, HighQualityPrint: true,
+	}
+}
+
+// EncryptionOptions configures standard PDF encryption. An empty Algorithm
+// defaults to EncryptionAES128. A nil Permissions pointer allows all
+// permissions; pass a pointer to a Permissions value to restrict them. If
+// OwnerPassword is empty, UserPassword is used as the owner password.
+type EncryptionOptions struct {
+	UserPassword  string
+	OwnerPassword string
+	Algorithm     EncryptionAlgorithm
+	Permissions   *Permissions
+}
+
 // Unit is the page measurement unit used by the document API. Font sizes are
 // always points, independent of the document unit.
 type Unit string
@@ -564,6 +607,7 @@ type Config struct {
 	Compression         bool
 	Metadata            Metadata
 	Deterministic       bool
+	Encryption          *EncryptionOptions
 }
 
 // Margins contains page margins in document units.
@@ -629,4 +673,10 @@ func WithMetadata(meta Metadata) Option { return func(c *Config) { c.Metadata = 
 // when no explicit CreationDate/ModificationDate was provided.
 func WithDeterministicOutput(enabled bool) Option {
 	return func(c *Config) { c.Deterministic = enabled }
+}
+
+// WithEncryption enables standard PDF encryption with the given passwords,
+// algorithm and permissions.
+func WithEncryption(opts EncryptionOptions) Option {
+	return func(c *Config) { c.Encryption = &opts }
 }
