@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format
+follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
+project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Changed
+
+- The public package now lives in `pdfgen/`; the import path is
+  `github.com/IvanDec0/go-pdfgen/pdfgen`. The repository root contains no Go
+  files, only module metadata, documentation, CI and examples.
+
+### Added
+
+- MIT `LICENSE` and contribution licensing terms in README/CONTRIBUTING.
+
+## [v0.1.0]
+
+- Initial standalone pure-Go PDF generation library extracted from FileForge:
+  page geometry and units, core fonts, embedded subsetted TrueType UTF-8 fonts,
+  cells and wrapped text, vector drawing, clipping, transparency, images,
+  links, bookmarks, metadata, headers/footers, aliases and deterministic output.

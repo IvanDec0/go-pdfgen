@@ -32,7 +32,7 @@ func makeSingleFontTTC(t *testing.T, source []byte) []byte {
 }
 
 func TestParseTrueTypeCollectionUsesFirstFont(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("..", "..", "testdata", "NotoSans-TestSubset.ttf"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "pdfgen", "testdata", "NotoSans-TestSubset.ttf"))
 	if err != nil {
 		t.Fatal(err)
 	}
