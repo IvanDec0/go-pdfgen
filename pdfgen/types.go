@@ -203,6 +203,9 @@ type Annotation = core.Annotation
 // Attachment describes a document-level embedded file.
 type Attachment = core.Attachment
 
+// BarcodeOptions configures Code128 barcode rendering.
+type BarcodeOptions = core.BarcodeOptions
+
 // FormFieldType selects an AcroForm field kind.
 type FormFieldType = core.FormFieldType
 

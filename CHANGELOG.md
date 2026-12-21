@@ -49,6 +49,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   high-quality print) and deterministic encrypted output when deterministic
   mode is enabled. All object strings and streams are encrypted; embedded files,
   annotations and form appearances are preserved under encryption.
+- Code128 barcodes via `Code128` (`BarcodeOptions`): automatic A/B/C code set
+  switching for compact numeric runs, checksum and stop symbols, vector bar
+  rendering with explicit width or module width, optional centered
+  human-readable text with configurable font/color, and ASCII validation.
 
 ## [v0.1.0]
 

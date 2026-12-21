@@ -311,6 +311,26 @@ type MultiCellOptions struct {
 	Fill   bool
 }
 
+// BarcodeOptions configures Code128 barcode rendering. Height is the bar
+// height in document units and must be positive. Width is the overall symbol
+// width; when zero, ModuleWidth sets the narrow bar width (default about
+// 0.33 mm). Width takes precedence when both are set. ShowText draws the
+// human-readable data centered below the bars using FontFamily/FontStyle and
+// FontSize in points (default 10). Color and TextColor default to black. Quiet
+// zones are not included in Width; leave roughly ten modules of clear space
+// around the symbol for reliable scanning.
+type BarcodeOptions struct {
+	Width       float64
+	Height      float64
+	ModuleWidth float64
+	ShowText    bool
+	FontFamily  string
+	FontStyle   string
+	FontSize    float64
+	Color       Color
+	TextColor   Color
+}
+
 // FormFieldType selects an AcroForm field kind.
 type FormFieldType string
 
