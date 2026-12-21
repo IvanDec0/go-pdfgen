@@ -243,7 +243,43 @@ func (d *Document) finalize() ([]byte, error) {
 	var catalog strings.Builder
 	fmt.Fprintf(&catalog, "<< /Type /Catalog /Pages %s", pagesRef)
 	if outlinesRef != 0 {
-		fmt.Fprintf(&catalog, " /Outlines %s /PageMode /UseOutlines", outlinesRef)
+		fmt.Fprintf(&catalog, " /Outlines %s", outlinesRef)
+	}
+	pageMode := d.pageMode
+	if !d.pageModeSet {
+		pageMode = ""
+		if outlinesRef != 0 {
+			pageMode = core.PageModeUseOutlines
+		}
+	}
+	if pageMode != "" {
+		fmt.Fprintf(&catalog, " /PageMode /%s", pageMode)
+	}
+	if d.pageLayout != "" {
+		fmt.Fprintf(&catalog, " /PageLayout /%s", d.pageLayout)
+	}
+	if d.hasViewerPrefs {
+		prefs := d.viewerPrefs
+		var vp strings.Builder
+		addBool := func(name string, value bool) {
+			if value {
+				fmt.Fprintf(&vp, " /%s true", name)
+			}
+		}
+		addBool("HideToolbar", prefs.HideToolbar)
+		addBool("HideMenubar", prefs.HideMenubar)
+		addBool("HideWindowUI", prefs.HideWindowUI)
+		addBool("FitWindow", prefs.FitWindow)
+		addBool("CenterWindow", prefs.CenterWindow)
+		addBool("DisplayDocTitle", prefs.DisplayDocTitle)
+		if prefs.NonFullScreenPageMode != "" {
+			fmt.Fprintf(&vp, " /NonFullScreenPageMode /%s", prefs.NonFullScreenPageMode)
+		}
+		if vp.Len() > 0 {
+			catalog.WriteString(" /ViewerPreferences <<")
+			catalog.WriteString(vp.String())
+			catalog.WriteString(" >>")
+		}
 	}
 	if strings.TrimSpace(d.metadata.Language) != "" {
 		fmt.Fprintf(&catalog, " /Lang %s", pdfobj.LiteralString(strings.TrimSpace(d.metadata.Language)))
@@ -415,6 +451,10 @@ func (d *Document) infoDictionary() string {
 	}
 	if v := d.metadata.Creator; v != "" {
 		fmt.Fprintf(&b, "/Creator %s ", pdfobj.TextString(v))
+	}
+	for _, key := range sortedKeys(d.metadata.Custom) {
+		value := d.metadata.Custom[key]
+		fmt.Fprintf(&b, "/%s %s ", pdfobj.EscapeName(key), pdfobj.TextString(value))
 	}
 	creation := d.metadata.CreationDate
 	if creation == "" {

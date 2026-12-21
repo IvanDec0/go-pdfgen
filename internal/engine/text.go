@@ -234,7 +234,18 @@ func (d *Document) textWidthUser(text string, fe *fontEntry, sizePt float64, mar
 			width1000 += fe.ttf.Width1000(r)
 		}
 	}
-	return float64(width1000) * (sizePt / d.k) / 1000
+	width := float64(width1000) * (sizePt / d.k) / 1000
+	if n := len([]rune(text)); n > 1 {
+		width += float64(n-1) * d.charSpacing
+	}
+	if d.wordSpacing != 0 {
+		width += float64(strings.Count(text, " ")) * d.wordSpacing
+	}
+	scale := d.horzScaling
+	if scale <= 0 {
+		scale = 100
+	}
+	return width * scale / 100
 }
 
 func (d *Document) runeWidthUser(r rune, fe *fontEntry, sizePt float64) float64 {
@@ -247,7 +258,15 @@ func (d *Document) runeWidthUser(r rune, fe *fontEntry, sizePt float64) float64 
 	} else if fe.ttf != nil {
 		width1000 = fe.ttf.Width1000(r)
 	}
-	return float64(width1000) * (sizePt / d.k) / 1000
+	width := float64(width1000)*(sizePt/d.k)/1000 + d.charSpacing
+	if r == ' ' {
+		width += d.wordSpacing
+	}
+	scale := d.horzScaling
+	if scale <= 0 {
+		scale = 100
+	}
+	return width * scale / 100
 }
 
 func encodeTTFHex(text string, fe *fontEntry) string {
@@ -274,21 +293,88 @@ func (d *Document) writeGS(p *page) {
 	p.writef("/%s gs", d.currentGS.resourceName)
 }
 
+func (d *Document) writeTextState(p *page, fe *fontEntry, sizePt float64, color core.Color) string {
+	scale := d.horzScaling
+	if scale <= 0 {
+		scale = 100
+	}
+	p.writef("%.3f %.3f %.3f rg", float64(color.R)/255, float64(color.G)/255, float64(color.B)/255)
+	if d.textRenderMode == core.TextRenderStroke || d.textRenderMode == core.TextRenderFillStroke ||
+		d.textRenderMode == core.TextRenderStrokeClip || d.textRenderMode == core.TextRenderFillStrokeClip {
+		p.writef("%.3f %.3f %.3f RG", float64(color.R)/255, float64(color.G)/255, float64(color.B)/255)
+	}
+	var ops strings.Builder
+	fmt.Fprintf(&ops, " /%s %s Tf", fe.resourceName, pdfobj.Num(sizePt))
+	if d.charSpacing != 0 {
+		fmt.Fprintf(&ops, " %s Tc", pdfobj.Num(d.charSpacing*d.k))
+	}
+	if d.wordSpacing != 0 {
+		fmt.Fprintf(&ops, " %s Tw", pdfobj.Num(d.wordSpacing*d.k))
+	}
+	if scale != 100 {
+		fmt.Fprintf(&ops, " %s Tz", pdfobj.Num(scale))
+	}
+	if d.textRise != 0 {
+		fmt.Fprintf(&ops, " %s Ts", pdfobj.Num(d.textRise*d.k))
+	}
+	if d.textRenderMode != core.TextRenderFill {
+		fmt.Fprintf(&ops, " %d Tr", int(d.textRenderMode))
+	}
+	return ops.String()
+}
+
 func (d *Document) drawTextAt(p *page, x, baseline float64, text string, fe *fontEntry, sizePt float64, color core.Color) {
 	if p == nil || fe == nil || text == "" {
 		return
 	}
 	d.writeGS(p)
-	p.writef("%.3f %.3f %.3f rg", float64(color.R)/255, float64(color.G)/255, float64(color.B)/255)
 	xPt := x * d.k
 	yPt := p.heightPt - baseline*d.k
+	state := d.writeTextState(p, fe, sizePt, color)
 	if fe.core != nil {
 		encoded := fe.core.Encode(text)
-		p.writef("BT /%s %s Tf %s %s Td %s Tj ET", fe.resourceName, pdfobj.Num(sizePt), pdfobj.Num(xPt), pdfobj.Num(yPt), pdfobj.LiteralBytes(encoded))
+		p.writef("BT%s %s %s Td %s Tj ET", state, pdfobj.Num(xPt), pdfobj.Num(yPt), pdfobj.LiteralBytes(encoded))
 		return
 	}
 	hex := encodeTTFHex(text, fe)
-	p.writef("BT /%s %s Tf %s %s Td %s Tj ET", fe.resourceName, pdfobj.Num(sizePt), pdfobj.Num(xPt), pdfobj.Num(yPt), hex)
+	p.writef("BT%s %s %s Td %s Tj ET", state, pdfobj.Num(xPt), pdfobj.Num(yPt), hex)
+}
+
+// TextRotated draws text rotated counter-clockwise by angle degrees around its
+// baseline anchor (x, y) in document units from the top-left corner.
+func (d *Document) TextRotated(x, y, angle float64, text string) {
+	if !d.ensurePage("text rotated") {
+		return
+	}
+	if d.currentFont == nil {
+		d.fail("text rotated", "font has not been set; call SetFont first", core.ErrInvalidFont)
+		return
+	}
+	if math.IsNaN(angle) || math.IsInf(angle, 0) {
+		d.fail("text rotated", "angle must be finite", core.ErrInvalidOption)
+		return
+	}
+	if text == "" {
+		return
+	}
+	p := d.current
+	d.writeGS(p)
+	xPt := x * d.k
+	yPt := p.heightPt - y*d.k
+	rad := angle * math.Pi / 180
+	cos, sin := math.Cos(rad), math.Sin(rad)
+	state := d.writeTextState(p, d.currentFont, d.fontSizePt, d.textColor)
+	if d.currentFont.core != nil {
+		encoded := d.currentFont.core.Encode(text)
+		p.writef("BT%s %s %s %s %s %s %s Tm %s Tj ET", state,
+			pdfobj.Num(cos), pdfobj.Num(sin), pdfobj.Num(-sin), pdfobj.Num(cos),
+			pdfobj.Num(xPt), pdfobj.Num(yPt), pdfobj.LiteralBytes(encoded))
+		return
+	}
+	hex := encodeTTFHex(text, d.currentFont)
+	p.writef("BT%s %s %s %s %s %s %s Tm %s Tj ET", state,
+		pdfobj.Num(cos), pdfobj.Num(sin), pdfobj.Num(-sin), pdfobj.Num(cos),
+		pdfobj.Num(xPt), pdfobj.Num(yPt), hex)
 }
 
 // Text draws a string at baseline position (x, y) in document units from the

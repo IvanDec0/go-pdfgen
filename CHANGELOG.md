@@ -15,6 +15,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - MIT `LICENSE` and contribution licensing terms in README/CONTRIBUTING.
+- Text-state helpers: `SetCharSpacing`/`GetCharSpacing`,
+  `SetWordSpacing`/`GetWordSpacing`, `SetTextRise`/`GetTextRise`,
+  `SetHorzScaling`/`GetHorzScaling`, `SetTextRenderMode`/`GetTextRenderMode`
+  and `TextRotated` for rendering rotated text around its baseline anchor.
+  Character/word spacing, rise and horizontal scale are reflected in text
+  measurement and wrapping.
+- Custom metadata entries via `Metadata.Custom`,
+  `SetCustomMetadata`/`GetCustomMetadata`.
+- Catalog and viewer preferences: `SetPageLayout`, `SetPageMode` and
+  `SetViewerPreferences` with `PageLayout`, `PageMode` and
+  `ViewerPreferences` types and constants.
 
 ## [v0.1.0]
 

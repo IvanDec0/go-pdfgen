@@ -110,6 +110,18 @@ type Document struct {
 	currentFamily string
 	currentStyle  string
 
+	charSpacing    float64
+	wordSpacing    float64
+	textRise       float64
+	horzScaling    float64
+	textRenderMode core.TextRenderMode
+
+	pageLayout     core.PageLayout
+	pageMode       core.PageMode
+	pageModeSet    bool
+	viewerPrefs    core.ViewerPreferences
+	hasViewerPrefs bool
+
 	images     map[string]*imageEntry
 	imageOrder []*imageEntry
 
@@ -228,6 +240,7 @@ func New(cfg core.Config) (*Document, error) {
 		aliases:        make(map[string]string),
 		defPageBoxes:   make(map[string][4]float64),
 		fontSizePt:     12,
+		horzScaling:    100,
 	}
 	return d, nil
 }
@@ -350,6 +363,11 @@ type docState struct {
 	fontSizePt                      float64
 	currentFamily                   string
 	currentStyle                    string
+	charSpacing                     float64
+	wordSpacing                     float64
+	textRise                        float64
+	horzScaling                     float64
+	textRenderMode                  core.TextRenderMode
 }
 
 func (d *Document) saveState() docState {
@@ -360,6 +378,8 @@ func (d *Document) saveState() docState {
 		fillAlpha: d.fillAlpha, strokeAlpha: d.strokeAlpha, blendMode: d.blendMode,
 		currentGS: d.currentGS, currentFont: d.currentFont, fontSizePt: d.fontSizePt,
 		currentFamily: d.currentFamily, currentStyle: d.currentStyle,
+		charSpacing: d.charSpacing, wordSpacing: d.wordSpacing, textRise: d.textRise,
+		horzScaling: d.horzScaling, textRenderMode: d.textRenderMode,
 	}
 }
 
@@ -373,6 +393,8 @@ func (d *Document) restoreState(s docState) {
 	d.currentFont = s.currentFont
 	d.fontSizePt = s.fontSizePt
 	d.currentFamily, d.currentStyle = s.currentFamily, s.currentStyle
+	d.charSpacing, d.wordSpacing, d.textRise = s.charSpacing, s.wordSpacing, s.textRise
+	d.horzScaling, d.textRenderMode = s.horzScaling, s.textRenderMode
 	// The cursor is intentionally untouched by state restore.
 }
 
@@ -819,6 +841,195 @@ func (d *Document) SetModificationDate(t time.Time) {
 	if d != nil && d.ready("set modification date") && !t.IsZero() {
 		d.modDate = t
 	}
+}
+
+// SetCustomMetadata sets an extra /Key entry in the document info dictionary.
+// The key is trimmed; an empty key is rejected.
+func (d *Document) SetCustomMetadata(key, value string) {
+	if !d.ready("set custom metadata") {
+		return
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		d.fail("set custom metadata", "key is required", core.ErrInvalidOption)
+		return
+	}
+	if d.metadata.Custom == nil {
+		d.metadata.Custom = make(map[string]string)
+	}
+	d.metadata.Custom[key] = value
+}
+
+// GetCustomMetadata returns a custom metadata entry.
+func (d *Document) GetCustomMetadata(key string) (string, bool) {
+	if d == nil || d.metadata.Custom == nil {
+		return "", false
+	}
+	value, ok := d.metadata.Custom[strings.TrimSpace(key)]
+	return value, ok
+}
+
+// SetCharSpacing sets the extra character spacing (Tc) in document units.
+func (d *Document) SetCharSpacing(spacing float64) {
+	if !d.ready("set char spacing") {
+		return
+	}
+	if math.IsNaN(spacing) || math.IsInf(spacing, 0) {
+		d.fail("set char spacing", "spacing must be finite", core.ErrInvalidOption)
+		return
+	}
+	d.charSpacing = spacing
+}
+
+// GetCharSpacing returns the current character spacing in document units.
+func (d *Document) GetCharSpacing() float64 {
+	if d == nil {
+		return 0
+	}
+	return d.charSpacing
+}
+
+// SetWordSpacing sets the extra word spacing (Tw) in document units.
+func (d *Document) SetWordSpacing(spacing float64) {
+	if !d.ready("set word spacing") {
+		return
+	}
+	if math.IsNaN(spacing) || math.IsInf(spacing, 0) {
+		d.fail("set word spacing", "spacing must be finite", core.ErrInvalidOption)
+		return
+	}
+	d.wordSpacing = spacing
+}
+
+// GetWordSpacing returns the current word spacing in document units.
+func (d *Document) GetWordSpacing() float64 {
+	if d == nil {
+		return 0
+	}
+	return d.wordSpacing
+}
+
+// SetTextRise raises (positive) or lowers (negative) text in document units.
+func (d *Document) SetTextRise(rise float64) {
+	if !d.ready("set text rise") {
+		return
+	}
+	if math.IsNaN(rise) || math.IsInf(rise, 0) {
+		d.fail("set text rise", "rise must be finite", core.ErrInvalidOption)
+		return
+	}
+	d.textRise = rise
+}
+
+// GetTextRise returns the current text rise in document units.
+func (d *Document) GetTextRise() float64 {
+	if d == nil {
+		return 0
+	}
+	return d.textRise
+}
+
+// SetHorzScaling sets the horizontal text scaling percentage (Tz). Values must
+// be positive and finite; 100 is the default.
+func (d *Document) SetHorzScaling(percent float64) {
+	if !d.ready("set horizontal scaling") {
+		return
+	}
+	if percent <= 0 || math.IsNaN(percent) || math.IsInf(percent, 0) {
+		d.fail("set horizontal scaling", "scaling must be positive and finite", core.ErrInvalidOption)
+		return
+	}
+	d.horzScaling = percent
+}
+
+// GetHorzScaling returns the current horizontal scaling percentage.
+func (d *Document) GetHorzScaling() float64 {
+	if d == nil {
+		return 100
+	}
+	if d.horzScaling <= 0 {
+		return 100
+	}
+	return d.horzScaling
+}
+
+// SetTextRenderMode selects how text is painted (fill, stroke, invisible...).
+func (d *Document) SetTextRenderMode(mode core.TextRenderMode) {
+	if !d.ready("set text render mode") {
+		return
+	}
+	if mode < core.TextRenderFill || mode > core.TextRenderClip {
+		d.fail("set text render mode", "unknown text render mode", core.ErrInvalidOption)
+		return
+	}
+	d.textRenderMode = mode
+}
+
+// GetTextRenderMode returns the current text render mode.
+func (d *Document) GetTextRenderMode() core.TextRenderMode {
+	if d == nil {
+		return core.TextRenderFill
+	}
+	return d.textRenderMode
+}
+
+func validPageLayout(layout core.PageLayout) bool {
+	switch layout {
+	case core.PageLayoutSinglePage, core.PageLayoutOneColumn, core.PageLayoutTwoColumnLeft,
+		core.PageLayoutTwoColumnRight, core.PageLayoutTwoPageLeft, core.PageLayoutTwoPageRight:
+		return true
+	default:
+		return false
+	}
+}
+
+// SetPageLayout sets the viewer /PageLayout preference.
+func (d *Document) SetPageLayout(layout core.PageLayout) error {
+	if !d.ready("set page layout") {
+		return d.err
+	}
+	if !validPageLayout(layout) {
+		return d.fail("set page layout", fmt.Sprintf("unknown page layout %q", layout), core.ErrInvalidOption)
+	}
+	d.pageLayout = layout
+	return nil
+}
+
+func validPageMode(mode core.PageMode) bool {
+	switch mode {
+	case core.PageModeUseNone, core.PageModeUseOutlines, core.PageModeUseThumbs,
+		core.PageModeFullScreen, core.PageModeUseOC, core.PageModeUseAttachments:
+		return true
+	default:
+		return false
+	}
+}
+
+// SetPageMode sets the viewer initial /PageMode, overriding the default
+// UseOutlines behavior when bookmarks are present.
+func (d *Document) SetPageMode(mode core.PageMode) error {
+	if !d.ready("set page mode") {
+		return d.err
+	}
+	if !validPageMode(mode) {
+		return d.fail("set page mode", fmt.Sprintf("unknown page mode %q", mode), core.ErrInvalidOption)
+	}
+	d.pageMode = mode
+	d.pageModeSet = true
+	return nil
+}
+
+// SetViewerPreferences sets the catalog /ViewerPreferences dictionary.
+func (d *Document) SetViewerPreferences(prefs core.ViewerPreferences) {
+	if !d.ready("set viewer preferences") {
+		return
+	}
+	if prefs.NonFullScreenPageMode != "" && !validPageMode(prefs.NonFullScreenPageMode) {
+		d.fail("set viewer preferences", fmt.Sprintf("unknown page mode %q", prefs.NonFullScreenPageMode), core.ErrInvalidOption)
+		return
+	}
+	d.viewerPrefs = prefs
+	d.hasViewerPrefs = true
 }
 
 // SetPageRotation sets the /Rotate value (multiple of 90 degrees) on the

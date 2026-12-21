@@ -294,6 +294,58 @@ type Metadata struct {
 	ModificationDate string
 	// Language is an optional BCP-47 tag stored as /Lang in the catalog.
 	Language string
+	// Custom holds extra info dictionary entries written as text strings.
+	Custom map[string]string
+}
+
+// TextRenderMode selects how text is painted (PDF Tr operator).
+type TextRenderMode int
+
+const (
+	TextRenderFill TextRenderMode = iota
+	TextRenderStroke
+	TextRenderFillStroke
+	TextRenderInvisible
+	TextRenderFillClip
+	TextRenderStrokeClip
+	TextRenderFillStrokeClip
+	TextRenderClip
+)
+
+// PageLayout names the PDF viewer page layout preference.
+type PageLayout string
+
+const (
+	PageLayoutSinglePage     PageLayout = "SinglePage"
+	PageLayoutOneColumn      PageLayout = "OneColumn"
+	PageLayoutTwoColumnLeft  PageLayout = "TwoColumnLeft"
+	PageLayoutTwoColumnRight PageLayout = "TwoColumnRight"
+	PageLayoutTwoPageLeft    PageLayout = "TwoPageLeft"
+	PageLayoutTwoPageRight   PageLayout = "TwoPageRight"
+)
+
+// PageMode names the PDF viewer initial page mode.
+type PageMode string
+
+const (
+	PageModeUseNone        PageMode = "UseNone"
+	PageModeUseOutlines    PageMode = "UseOutlines"
+	PageModeUseThumbs      PageMode = "UseThumbs"
+	PageModeFullScreen     PageMode = "FullScreen"
+	PageModeUseOC          PageMode = "UseOC"
+	PageModeUseAttachments PageMode = "UseAttachments"
+)
+
+// ViewerPreferences controls catalog viewer preferences. Zero values leave a
+// preference unset (viewer default).
+type ViewerPreferences struct {
+	HideToolbar           bool
+	HideMenubar           bool
+	HideWindowUI          bool
+	FitWindow             bool
+	CenterWindow          bool
+	DisplayDocTitle       bool
+	NonFullScreenPageMode PageMode
 }
 
 // Config is the initial document configuration consumed by New.

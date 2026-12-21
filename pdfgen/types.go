@@ -184,6 +184,47 @@ type Config = core.Config
 // Option customizes a Document during New.
 type Option = core.Option
 
+// TextRenderMode selects how text is painted.
+type TextRenderMode = core.TextRenderMode
+
+const (
+	TextRenderFill           TextRenderMode = core.TextRenderFill
+	TextRenderStroke         TextRenderMode = core.TextRenderStroke
+	TextRenderFillStroke     TextRenderMode = core.TextRenderFillStroke
+	TextRenderInvisible      TextRenderMode = core.TextRenderInvisible
+	TextRenderFillClip       TextRenderMode = core.TextRenderFillClip
+	TextRenderStrokeClip     TextRenderMode = core.TextRenderStrokeClip
+	TextRenderFillStrokeClip TextRenderMode = core.TextRenderFillStrokeClip
+	TextRenderClip           TextRenderMode = core.TextRenderClip
+)
+
+// PageLayout names the PDF viewer page layout preference.
+type PageLayout = core.PageLayout
+
+const (
+	PageLayoutSinglePage     PageLayout = core.PageLayoutSinglePage
+	PageLayoutOneColumn      PageLayout = core.PageLayoutOneColumn
+	PageLayoutTwoColumnLeft  PageLayout = core.PageLayoutTwoColumnLeft
+	PageLayoutTwoColumnRight PageLayout = core.PageLayoutTwoColumnRight
+	PageLayoutTwoPageLeft    PageLayout = core.PageLayoutTwoPageLeft
+	PageLayoutTwoPageRight   PageLayout = core.PageLayoutTwoPageRight
+)
+
+// PageMode names the PDF viewer initial page mode.
+type PageMode = core.PageMode
+
+const (
+	PageModeUseNone        PageMode = core.PageModeUseNone
+	PageModeUseOutlines    PageMode = core.PageModeUseOutlines
+	PageModeUseThumbs      PageMode = core.PageModeUseThumbs
+	PageModeFullScreen     PageMode = core.PageModeFullScreen
+	PageModeUseOC          PageMode = core.PageModeUseOC
+	PageModeUseAttachments PageMode = core.PageModeUseAttachments
+)
+
+// ViewerPreferences controls catalog viewer preferences.
+type ViewerPreferences = core.ViewerPreferences
+
 // ParsePageFormat resolves a standard page format name case-insensitively.
 func ParsePageFormat(name string) (PageFormat, bool) { return core.ParsePageFormat(name) }
 
