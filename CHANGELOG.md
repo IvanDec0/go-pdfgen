@@ -26,6 +26,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Catalog and viewer preferences: `SetPageLayout`, `SetPageMode` and
   `SetViewerPreferences` with `PageLayout`, `PageMode` and
   `ViewerPreferences` types and constants.
+- Paginated tables via `Table(headers, rows, TableOptions)` with fixed or
+  automatic column widths, per-column alignment, wrapping cells, header
+  repetition, zebra rows, custom `TableStyle`, and automatic page breaks for
+  rows (rows taller than a page split line by line).
 
 ## [v0.1.0]
 

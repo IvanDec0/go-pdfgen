@@ -249,6 +249,10 @@ func (d *Document) textWidthUser(text string, fe *fontEntry, sizePt float64, mar
 }
 
 func (d *Document) runeWidthUser(r rune, fe *fontEntry, sizePt float64) float64 {
+	return d.runeWidthUserFor(r, fe, sizePt)
+}
+
+func (d *Document) runeWidthUserFor(r rune, fe *fontEntry, sizePt float64) float64 {
 	if fe == nil {
 		return 0
 	}
@@ -267,6 +271,55 @@ func (d *Document) runeWidthUser(r rune, fe *fontEntry, sizePt float64) float64 
 		scale = 100
 	}
 	return width * scale / 100
+}
+
+// wrapCellLines splits text into lines that fit maxWidth using the font fe and
+// size sizePt, honoring explicit newlines and word boundaries. It mirrors the
+// wrapping behavior of MultiCell and is shared with table rendering.
+func (d *Document) wrapCellLines(text string, fe *fontEntry, sizePt float64, maxWidth float64) []string {
+	text = strings.ReplaceAll(text, "\r", "")
+	text = strings.TrimRight(text, "\n")
+	runes := []rune(text)
+	lines := make([]string, 0, 1)
+	sep := -1
+	i, j := 0, 0
+	lineWidth := 0.0
+	for i < len(runes) {
+		r := runes[i]
+		if r == '\n' {
+			lines = append(lines, string(runes[j:i]))
+			i++
+			sep = -1
+			j = i
+			lineWidth = 0
+			continue
+		}
+		if r == ' ' {
+			sep = i
+		}
+		lineWidth += d.runeWidthUserFor(r, fe, sizePt)
+		if lineWidth > maxWidth {
+			if sep == -1 {
+				if i == j {
+					i++
+				}
+				lines = append(lines, string(runes[j:i]))
+				sep = -1
+				j = i
+				lineWidth = 0
+				continue
+			}
+			lines = append(lines, string(runes[j:sep]))
+			i = sep + 1
+			sep = -1
+			j = i
+			lineWidth = 0
+			continue
+		}
+		i++
+	}
+	lines = append(lines, string(runes[j:i]))
+	return lines
 }
 
 func encodeTTFHex(text string, fe *fontEntry) string {
@@ -502,22 +555,26 @@ func (d *Document) drawCellAt(x, y, w, h float64, text, border string, align str
 }
 
 func (d *Document) drawJustifiedLine(startX, baseline float64, text string, extraTotal float64) {
+	d.drawJustifiedLineStyled(d.current, startX, baseline, text, d.currentFont, d.fontSizePt, d.textColor, extraTotal)
+}
+
+func (d *Document) drawJustifiedLineStyled(p *page, startX, baseline float64, text string, fe *fontEntry, sizePt float64, color core.Color, extraTotal float64) {
 	words := strings.Split(text, " ")
 	if len(words) <= 1 {
-		d.drawTextAt(d.current, startX, baseline, text, d.currentFont, d.fontSizePt, d.textColor)
+		d.drawTextAt(p, startX, baseline, text, fe, sizePt, color)
 		return
 	}
 	gaps := len(words) - 1
 	extra := extraTotal / float64(gaps)
 	cursor := startX
-	spaceWidth := d.textWidthUser(" ", d.currentFont, d.fontSizePt, true)
+	spaceWidth := d.textWidthUser(" ", fe, sizePt, true)
 	for i, word := range words {
 		if word != "" {
-			d.drawTextAt(d.current, cursor, baseline, word, d.currentFont, d.fontSizePt, d.textColor)
-			cursor += d.textWidthUser(word, d.currentFont, d.fontSizePt, true)
+			d.drawTextAt(p, cursor, baseline, word, fe, sizePt, color)
+			cursor += d.textWidthUser(word, fe, sizePt, true)
 		}
 		if i < len(words)-1 {
-			d.drawTextAt(d.current, cursor, baseline, " ", d.currentFont, d.fontSizePt, d.textColor)
+			d.drawTextAt(p, cursor, baseline, " ", fe, sizePt, color)
 			cursor += spaceWidth + extra
 		}
 	}
@@ -595,48 +652,7 @@ func (d *Document) MultiCell(w, h float64, text string, opts core.MultiCellOptio
 		align = string(core.AlignJustify)
 	}
 	border := string(opts.Border)
-	text = strings.ReplaceAll(text, "\r", "")
-	text = strings.TrimRight(text, "\n")
-	runes := []rune(text)
-	lines := make([]string, 0, 1)
-	sep := -1
-	i, j := 0, 0
-	lineWidth := 0.0
-	for i < len(runes) {
-		r := runes[i]
-		if r == '\n' {
-			lines = append(lines, string(runes[j:i]))
-			i++
-			sep = -1
-			j = i
-			lineWidth = 0
-			continue
-		}
-		if r == ' ' {
-			sep = i
-		}
-		lineWidth += d.runeWidthUser(r, d.currentFont, d.fontSizePt)
-		if lineWidth > maxWidth {
-			if sep == -1 {
-				if i == j {
-					i++
-				}
-				lines = append(lines, string(runes[j:i]))
-				sep = -1
-				j = i
-				lineWidth = 0
-				continue
-			}
-			lines = append(lines, string(runes[j:sep]))
-			i = sep + 1
-			sep = -1
-			j = i
-			lineWidth = 0
-			continue
-		}
-		i++
-	}
-	lines = append(lines, string(runes[j:i]))
+	lines := d.wrapCellLines(text, d.currentFont, d.fontSizePt, maxWidth)
 
 	startX := d.x
 	for index, line := range lines {

@@ -169,6 +169,18 @@ type CellOptions = core.CellOptions
 // MultiCellOptions controls MultiCell.
 type MultiCellOptions = core.MultiCellOptions
 
+// TableColumn configures one table column.
+type TableColumn = core.TableColumn
+
+// TableStyle configures table typography, fills and borders.
+type TableStyle = core.TableStyle
+
+// TableOptions controls Table.
+type TableOptions = core.TableOptions
+
+// DefaultTableStyle returns the default table appearance.
+func DefaultTableStyle() TableStyle { return core.DefaultTableStyle() }
+
 // FontDescriptor exposes font metrics in 1000-unit glyph space.
 type FontDescriptor = core.FontDescriptor
 

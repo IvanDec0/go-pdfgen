@@ -268,6 +268,95 @@ type MultiCellOptions struct {
 	Fill   bool
 }
 
+// TableColumn configures one table column. Width is in document units; a zero
+// width shares the remaining table width evenly with the other auto columns.
+// Align controls horizontal cell alignment (left when empty).
+type TableColumn struct {
+	Width float64
+	Align Align
+}
+
+// TableStyle configures table typography, fills and borders. The zero value
+// uses sensible defaults for colors, padding, borders and line height; start
+// from DefaultTableStyle to customize selectively.
+type TableStyle struct {
+	// FontFamily selects the body font family. Empty keeps the current family.
+	FontFamily string
+	// FontStyle selects the body font style ("", "B", "I", "BI").
+	FontStyle string
+	// FontSize is the body font size in points. Zero keeps the current size.
+	FontSize float64
+
+	// HeaderFontFamily and HeaderFontStyle override the header font. Empty
+	// values fall back to the body font family/style. HeaderFontSize zero
+	// falls back to the body size.
+	HeaderFontFamily string
+	HeaderFontStyle  string
+	HeaderFontSize   float64
+
+	TextColor       Color
+	HeaderTextColor Color
+
+	// HeaderFill is the header background; zero selects a light default tint.
+	// Set NoHeaderFill to draw the header without a background.
+	HeaderFill   Color
+	NoHeaderFill bool
+
+	// RowFill is the body background; zero leaves it transparent.
+	RowFill Color
+	// Zebra paints alternate data rows (starting with the second row) using
+	// ZebraFill (a light default tint when zero).
+	Zebra     bool
+	ZebraFill Color
+
+	// BorderColor defaults to a neutral gray when zero. BorderWidth is in
+	// document units (default about 0.2 mm). Border accepts the same values as
+	// cell borders ("1" full grid, or combinations of L,T,R,B); an empty value
+	// means a full grid. HideBorders disables all borders.
+	BorderColor Color
+	BorderWidth float64
+	Border      Border
+	HideBorders bool
+
+	// Padding is the cell padding in document units on each side (default
+	// about 1.5 mm). LineHeight is a multiple of the font size (default 1.25).
+	// MinRowHeight is the minimum body/header row height in document units.
+	Padding      float64
+	LineHeight   float64
+	MinRowHeight float64
+}
+
+// TableOptions controls Table.
+type TableOptions struct {
+	// Columns configures per-column widths and horizontal alignment. Missing
+	// entries use auto width and left alignment.
+	Columns []TableColumn
+	// Style customizes table rendering; nil uses DefaultTableStyle.
+	Style *TableStyle
+	// Width is the total table width in document units. Zero uses the space
+	// from the current cursor x to the right margin.
+	Width float64
+	// RepeatHeader redraws the header row at the top of every new page.
+	RepeatHeader bool
+}
+
+// DefaultTableStyle returns the default table appearance: bold header with a
+// light blue-gray fill, white body rows with subtle zebra striping and a
+// neutral grid border.
+func DefaultTableStyle() TableStyle {
+	return TableStyle{
+		TextColor:       Black,
+		HeaderTextColor: Black,
+		HeaderFill:      RGB(228, 236, 247),
+		HeaderFontStyle: "B",
+		RowFill:         White,
+		Zebra:           true,
+		ZebraFill:       RGB(246, 248, 251),
+		BorderColor:     RGB(180, 190, 200),
+		Border:          BorderFull,
+	}
+}
+
 // FontDescriptor exposes PDF font metrics in 1000-unit glyph space.
 type FontDescriptor struct {
 	Ascent             int
