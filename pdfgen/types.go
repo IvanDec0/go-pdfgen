@@ -228,6 +228,7 @@ const (
 	FormFieldCheckbox FormFieldType = core.FormFieldCheckbox
 	FormFieldRadio    FormFieldType = core.FormFieldRadio
 	FormFieldDropdown FormFieldType = core.FormFieldDropdown
+	FormFieldListBox  FormFieldType = core.FormFieldListBox
 )
 
 // FormField describes an interactive AcroForm field.

@@ -1,0 +1,227 @@
+// Package pdfedit reads and edits existing PDF documents: page operations,
+// merge and split, imposition, stamps, annotations, bookmarks, attachments,
+// metadata, forms, encryption and image extraction.
+//
+// It shares the pure-Go PDF syntax layer with package pdfgen and adds no
+// external dependencies.
+package pdfedit
+
+import (
+	"errors"
+	"io"
+	"os"
+
+	"github.com/IvanDec0/go-pdfgen/internal/pdfcore"
+	"github.com/IvanDec0/go-pdfgen/internal/pdfdoc"
+)
+
+// Document is an editable PDF document. It is not safe for concurrent use.
+type Document = pdfdoc.Document
+
+// PageInfo describes a page's geometry.
+type PageInfo = pdfdoc.PageInfo
+
+// Rect is a PDF rectangle in points.
+type Rect = pdfdoc.Rect
+
+// Metadata is the document information dictionary.
+type Metadata = pdfdoc.Metadata
+
+// Bookmark is an outline entry.
+type Bookmark = pdfdoc.Bookmark
+
+// Attachment is an embedded file.
+type Attachment = pdfdoc.Attachment
+
+// AnnotationInfo is a read-only annotation projection.
+type AnnotationInfo = pdfdoc.AnnotationInfo
+
+// TextAnnotationOptions configures a text annotation.
+type TextAnnotationOptions = pdfdoc.TextAnnotationOptions
+
+// StampOptions configures stamping and watermarks.
+type StampOptions = pdfdoc.StampOptions
+
+// NUpOptions configures n-up imposition and booklets.
+type NUpOptions = pdfdoc.NUpOptions
+
+// FormField is one AcroForm field.
+type FormField = pdfdoc.FormField
+
+// ExtractedImage is an image XObject extracted from a document.
+type ExtractedImage = pdfdoc.ExtractedImage
+
+// SaveOptions controls serialization.
+type SaveOptions = pdfdoc.SaveOptions
+
+// EncryptionOptions configures encryption on save.
+type EncryptionOptions = pdfdoc.EncryptionOptions
+
+// Permissions mirrors the standard security handler permission bits.
+type Permissions = pdfcore.Permissions
+
+// ValidationIssue describes one structural validation problem.
+type ValidationIssue = pdfdoc.ValidationIssue
+
+// DocumentInfo summarizes the document metadata and structure.
+type DocumentInfo = pdfdoc.DocumentInfo
+
+// PageDimensions is a width/height pair in points.
+type PageDimensions = pdfdoc.PageDimensions
+
+// OutputIntent is a catalog output intent entry.
+type OutputIntent = pdfdoc.OutputIntent
+
+// FontInfo describes a font resource found in the document.
+type FontInfo = pdfdoc.FontInfo
+
+// FigureInfo describes a Figure structure element.
+type FigureInfo = pdfdoc.FigureInfo
+
+// Stamp modes.
+const (
+	StampModePageNumbers = pdfdoc.StampModePageNumbers
+	StampModeBates       = pdfdoc.StampModeBates
+	StampModeWatermark   = pdfdoc.StampModeWatermark
+	StampModeImageStamp  = pdfdoc.StampModeImageStamp
+)
+
+// Form field types.
+const (
+	FormFieldTypeText     = pdfdoc.FormFieldTypeText
+	FormFieldTypeCheckbox = pdfdoc.FormFieldTypeCheckbox
+	FormFieldTypeRadio    = pdfdoc.FormFieldTypeRadio
+	FormFieldTypeCombo    = pdfdoc.FormFieldTypeCombo
+	FormFieldTypeList     = pdfdoc.FormFieldTypeList
+)
+
+// Errors returned by the package.
+var (
+	ErrInvalidPage         = pdfdoc.ErrInvalidPage
+	ErrInvalidDocument     = pdfdoc.ErrInvalidDocument
+	ErrUnsupported         = pdfdoc.ErrUnsupported
+	ErrEncrypted           = pdfdoc.ErrEncrypted
+	ErrWrongPassword       = pdfdoc.ErrWrongPassword
+	ErrInvalidSelection    = pdfdoc.ErrInvalidSelection
+	ErrSelectionOutOfRange = pdfdoc.ErrSelectionOutOfRange
+	ErrAttachmentNotFound  = pdfdoc.ErrAttachmentNotFound
+	ErrNoBookmark          = pdfdoc.ErrNoBookmark
+)
+
+// DefaultPermissions returns permissions that allow every operation.
+func DefaultPermissions() Permissions { return pdfcore.DefaultPermissions() }
+
+// Options configures Open and OpenFile.
+type Options struct {
+	Password string
+	Repair   bool
+}
+
+// Option mutates Options.
+type Option func(*Options)
+
+// WithPassword supplies the user or owner password for an encrypted PDF.
+func WithPassword(password string) Option {
+	return func(o *Options) { o.Password = password }
+}
+
+// WithRepair enables linear object scanning for damaged cross-reference data.
+func WithRepair(repair bool) Option {
+	return func(o *Options) { o.Repair = repair }
+}
+
+func resolveOptions(opts []Option) Options {
+	var options Options
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&options)
+		}
+	}
+	return options
+}
+
+// Open parses a PDF document from memory.
+func Open(data []byte, opts ...Option) (*Document, error) {
+	options := resolveOptions(opts)
+	return pdfdoc.Open(data, pdfdoc.OpenOptions{Password: options.Password, Repair: options.Repair})
+}
+
+// OpenReader reads and parses a PDF document from r.
+func OpenReader(r io.Reader, opts ...Option) (*Document, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	return Open(data, opts...)
+}
+
+// OpenFile opens a PDF document from disk.
+func OpenFile(path string, opts ...Option) (*Document, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Open(data, opts...)
+}
+
+// New creates an empty PDF document.
+func New() *Document { return pdfdoc.New() }
+
+// Merge combines documents in order into a new document.
+func Merge(docs []*Document) (*Document, error) { return pdfdoc.Merge(docs) }
+
+// MergeWithRanges merges documents using one page selection per input.
+func MergeWithRanges(docs []*Document, ranges []string) (*Document, error) {
+	return pdfdoc.MergeWithRanges(docs, ranges)
+}
+
+// MergeFiles opens and merges PDF files. The first file's metadata is kept.
+func MergeFiles(paths []string, opts ...Option) (*Document, error) {
+	docs := make([]*Document, 0, len(paths))
+	for _, path := range paths {
+		doc, err := OpenFile(path, opts...)
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, doc)
+	}
+	return pdfdoc.Merge(docs)
+}
+
+// ParsePageSelection resolves a page selection expression.
+func ParsePageSelection(spec string, pageCount int) ([]int, error) {
+	return pdfdoc.ParsePageSelection(spec, pageCount)
+}
+
+// ParsePageSelectionLenient clamps out-of-range pages instead of rejecting them.
+func ParsePageSelectionLenient(spec string, pageCount int) ([]int, error) {
+	return pdfdoc.ParsePageSelectionLenient(spec, pageCount)
+}
+
+// ParseReorderOrder parses a permutation of all page numbers.
+func ParseReorderOrder(spec string, pageCount int) ([]int, error) {
+	return pdfdoc.ParseReorderOrder(spec, pageCount)
+}
+
+// ParseSplitRanges parses comma-separated inclusive page ranges.
+func ParseSplitRanges(spec string, pageCount int) ([][2]int, error) {
+	return pdfdoc.ParseSplitRanges(spec, pageCount)
+}
+
+// NUpExpectedPageCount reports the output page count for an imposition run.
+func NUpExpectedPageCount(pageCount, perSheet int, booklet bool) int {
+	return pdfdoc.NUpExpectedPageCount(pageCount, perSheet, booklet)
+}
+
+// NUpPaperDimensions returns the point dimensions of a standard paper size.
+func NUpPaperDimensions(paper, orientation string) (float64, float64, bool) {
+	return pdfdoc.NUpPaperDimensions(paper, orientation)
+}
+
+// ParseFormJSONValues decodes a pdfcpu-compatible form JSON document.
+func ParseFormJSONValues(raw []byte) (map[string]any, error) {
+	return pdfdoc.ParseFormJSONValues(raw)
+}
+
+// ErrIsEncrypted reports whether err indicates an encrypted document.
+func ErrIsEncrypted(err error) bool { return errors.Is(err, ErrEncrypted) }

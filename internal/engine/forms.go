@@ -38,7 +38,7 @@ func (d *Document) validateFormField(field *core.FormField) error {
 		return core.NewError("form field", "field name is required", core.ErrInvalidOption)
 	}
 	switch field.Type {
-	case core.FormFieldText, core.FormFieldCheckbox, core.FormFieldRadio, core.FormFieldDropdown:
+	case core.FormFieldText, core.FormFieldCheckbox, core.FormFieldRadio, core.FormFieldDropdown, core.FormFieldListBox:
 	default:
 		return core.NewError("form field", fmt.Sprintf("unsupported form field type %q", field.Type), core.ErrInvalidOption)
 	}
@@ -84,21 +84,25 @@ func (d *Document) validateFormField(field *core.FormField) error {
 		if strings.EqualFold(field.Option, "Off") {
 			return core.NewError("form field", "checkbox option \"Off\" is reserved", core.ErrInvalidOption)
 		}
-	case core.FormFieldDropdown:
+	case core.FormFieldDropdown, core.FormFieldListBox:
+		label := "dropdown"
+		if field.Type == core.FormFieldListBox {
+			label = "list box"
+		}
 		if len(field.Options) == 0 {
-			return core.NewError("form field", "dropdown field requires options", core.ErrInvalidOption)
+			return core.NewError("form field", label+" field requires options", core.ErrInvalidOption)
 		}
 		found := field.Value == ""
 		for _, opt := range field.Options {
 			if strings.TrimSpace(opt) == "" {
-				return core.NewError("form field", "dropdown options must be non-empty", core.ErrInvalidOption)
+				return core.NewError("form field", label+" options must be non-empty", core.ErrInvalidOption)
 			}
 			if opt == field.Value {
 				found = true
 			}
 		}
 		if !found {
-			return core.NewError("form field", fmt.Sprintf("dropdown value %q is not among its options", field.Value), core.ErrInvalidOption)
+			return core.NewError("form field", fmt.Sprintf("%s value %q is not among its options", label, field.Value), core.ErrInvalidOption)
 		}
 	}
 	return nil
@@ -393,6 +397,26 @@ func (d *Document) writeFormWidget(b *pdfobj.Builder, entry formFieldEntry, p *p
 		}
 	case core.FormFieldDropdown:
 		flags := formFieldFlags(f) | 131072
+		content := buildDropdownAppearance(f, face, widthPt, heightPt, d.k)
+		apRef := b.Reserve()
+		b.SetStream(apRef, formAPDict(widthPt, heightPt, helvRef, true), []byte(content))
+		fmt.Fprintf(&body, " /FT /Ch /T %s /Ff %d /Opt [", pdfobj.TextString(f.Name), flags)
+		for i, opt := range f.Options {
+			if i > 0 {
+				body.WriteByte(' ')
+			}
+			body.WriteString(pdfobj.TextString(opt))
+		}
+		body.WriteString("]")
+		if f.Value != "" {
+			fmt.Fprintf(&body, " /V %s", pdfobj.TextString(f.Value))
+		}
+		fmt.Fprintf(&body, " /DA %s /AP << /N %s >>", pdfobj.LiteralString(formFieldDA(f)), apRef)
+	case core.FormFieldListBox:
+		flags := formFieldFlags(f)
+		if f.Multi {
+			flags |= 2097152
+		}
 		content := buildDropdownAppearance(f, face, widthPt, heightPt, d.k)
 		apRef := b.Reserve()
 		b.SetStream(apRef, formAPDict(widthPt, heightPt, helvRef, true), []byte(content))

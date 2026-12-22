@@ -4,6 +4,43 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v0.3.0] - 2026-12-22
+
+### Added
+
+- New `pdfedit/` package for reading and editing existing PDF documents with
+  the same pure-Go, standard-library-only promise:
+  - `Open`, `OpenFile`, `OpenReader`, `New`, `Merge`, `MergeWithRanges`,
+    `MergeFiles`, page selection parsing (`ParsePageSelection`,
+    `ParseReorderOrder`, `ParseSplitRanges`).
+  - Page operations: extract, merge, remove, reorder, rotate, crop and margin
+    cropping.
+  - N-up imposition and booklets (`NUp`), including page counts and standard
+    paper sizes.
+  - Text/image stamps, watermarks, page numbers and Bates numbering with
+    anchors, opacity, rotation, repeat grids and `/Artifact` marking.
+  - Annotations (text and link), annotation listing and flattening; form
+    fields listing, filling, locking and flattening; bookmark tree read/write;
+    embedded file attachments read/write; metadata, keywords, custom
+    properties and XMP read/write; image XObject extraction; content stream
+    reading; structural validation; reachable-object optimization/trim.
+  - Document inspection helpers (`Info`, `Fonts`, `OutputIntents`,
+    `StructureFigures`, `Tagged`, `Language`) used for PDF/A and PDF/UA
+    readiness checks.
+  - Standard security handler support for reading and writing: RC4-40,
+    RC4-128, AES-128 and AES-256 (R5/R6), including user/owner passwords and
+    permission flags. Encrypted documents can be rewritten while preserving
+    their original encryption dictionary and passwords, or decrypted.
+  - Full PDF syntax layer (`internal/pdfcore`): object parser/serializer,
+    classic and stream cross-reference tables, object streams, incremental
+    xref chains, Flate/LZW/ASCIIHex/ASCII85/RunLength filters with PNG/TIFF
+    predictors, repair fallback for damaged xref data, and metadata/encryption
+    handling.
+- `pdfgen` now supports list-box AcroForm fields (`FormFieldListBox`) with the
+  `Multi` flag, so list fields can be generated as well as read and filled.
+- Comprehensive tests for the new reader/editor, including encrypted round
+  trips and interop checks against PDFs produced by other tools.
+
 ## [v0.2.0] - 2026-12-21
 
 ### Changed

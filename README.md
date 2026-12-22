@@ -4,11 +4,14 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/IvanDec0/go-pdfgen/pdfgen.svg)](https://pkg.go.dev/github.com/IvanDec0/go-pdfgen/pdfgen)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-A pure-Go PDF 1.7 document generation library with zero dependencies outside
-the Go standard library. It is an immediate-mode canvas: create pages, draw
-text, shapes, images, tables, gradients and barcodes, add interactive forms,
-annotations and attachments, optionally encrypt the result, and write the PDF
-to bytes, a writer or a file.
+A pure-Go PDF 1.7 document generation and editing library with zero
+dependencies outside the Go standard library. The `pdfgen` package is an
+immediate-mode canvas: create pages, draw text, shapes, images, tables,
+gradients and barcodes, add interactive forms, annotations and attachments,
+optionally encrypt the result, and write the PDF to bytes, a writer or a file.
+The `pdfedit` package opens existing PDFs and edits them: page operations,
+merge/split, n-up/booklets, stamps and watermarks, annotations, forms,
+bookmarks, attachments, metadata, encryption and image extraction.
 
 ## Install
 
@@ -499,13 +502,65 @@ core <- pdfobj, font, image, security, barcode <- engine <- pdfgen
   text, tables, images, shapes, gradients, annotations, forms, attachments,
   barcodes, encryption and final serialization.
 
+## Editing existing PDFs
+
+```go
+package main
+
+import (
+	"log"
+
+	pdfedit "github.com/IvanDec0/go-pdfgen/pdfedit"
+)
+
+func main() {
+	doc, err := pdfedit.OpenFile("input.pdf")
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Keep pages 1-3 and 5, rotate page 1 and add page numbers.
+	extracted, err := doc.ExtractPages([]int{1, 2, 3, 5})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := extracted.RotatePages([]int{1}, 90); err != nil {
+		log.Fatal(err)
+	}
+	if _, err := extracted.Stamp(pdfedit.StampOptions{
+		Mode:       pdfedit.StampModePageNumbers,
+		Anchor:     "bc",
+		TextFormat: "Page %p of %P",
+		FontSize:   10,
+		Opacity:    1,
+		OnTop:      true,
+	}, 0); err != nil {
+		log.Fatal(err)
+	}
+	if err := extracted.Save("output.pdf", pdfedit.SaveOptions{}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+`pdfedit` supports merge and page ranges, split/extract, remove/reorder,
+rotate, crop, n-up/booklet imposition, stamps/watermarks/page numbers/Bates,
+annotations and flattening, AcroForm listing/filling/locking/flattening,
+bookmarks, attachments, metadata/XMP, image extraction, validation,
+optimization and RC4/AES encryption and decryption. Passwords are supplied with
+`pdfedit.WithPassword`; damaged cross-reference data can be recovered with
+`pdfedit.WithRepair(true)`.
+
 ## Compatibility and known limits
 
 - **Pure Go, stdlib only**: no CGo and no external dependencies.
 - **PDF 1.7, classic xref**: classic cross-reference table, no object streams
   or linearization.
-- **Write-only**: the library generates new PDFs; it does not parse, edit or
-  merge existing PDFs.
+- **Generation and editing**: `pdfgen` writes new PDFs; `pdfedit` reads and
+  edits existing PDFs without external binaries or CGo. Encrypted PDFs using
+  standard security handlers (RC4-40/128, AES-128 and AES-256) are supported.
+- **PDF syntax coverage**: classic xref tables, xref streams, object streams,
+  incremental updates, common stream filters and a repair fallback for damaged
+  cross-reference data. Editing rewrites documents with a classic xref table.
 - **Core and TrueType fonts**: core fonts are limited to WinAnsiEncoding;
   embedded TrueType supports BMP UTF-8 with Identity-H subsetting. Complex
   shaping (Arabic/Indic ligatures), OpenType CFF outlines and variable fonts

@@ -370,6 +370,7 @@ const (
 	FormFieldCheckbox FormFieldType = "checkbox"
 	FormFieldRadio    FormFieldType = "radio"
 	FormFieldDropdown FormFieldType = "dropdown"
+	FormFieldListBox  FormFieldType = "listbox"
 )
 
 // FormField describes an interactive AcroForm field. X, Y, Width and Height
@@ -398,6 +399,7 @@ type FormField struct {
 	Option      string
 	Options     []string
 	Multiline   bool
+	Multi       bool
 	ReadOnly    bool
 	Required    bool
 	FontSize    float64
