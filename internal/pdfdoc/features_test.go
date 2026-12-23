@@ -564,6 +564,21 @@ func TestFormFieldsFillLockAndFlatten(t *testing.T) {
 	if byName["fullName"].Value != "Ada Lovelace" || byName["agree"].Value != true || byName["color"].Value != "Blue" {
 		t.Fatalf("filled values = %+v", byName)
 	}
+	acroObj, ok := reopened.Catalog().Get("AcroForm")
+	if !ok {
+		t.Fatal("filled form lost its AcroForm dictionary")
+	}
+	acroResolved, err := reopened.file.Resolve(acroObj)
+	if err != nil {
+		t.Fatalf("resolve AcroForm: %v", err)
+	}
+	acroForm, ok := acroResolved.(pdfcore.Dict)
+	if !ok {
+		t.Fatalf("AcroForm is %T", acroResolved)
+	}
+	if need, ok := acroForm.BoolValue("NeedAppearances"); ok && need {
+		t.Fatal("NeedAppearances was left true even though appearances were generated")
+	}
 	if !byName["fullName"].ReadOnly {
 		t.Fatal("expected field to be read-only after lock")
 	}

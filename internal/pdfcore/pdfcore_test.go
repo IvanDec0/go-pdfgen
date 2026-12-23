@@ -380,3 +380,14 @@ func TestRepairCorruptXref(t *testing.T) {
 		t.Fatalf("catalog after repair: %v", err)
 	}
 }
+
+func TestPermissionsFromValueSeparatesCopyAndAccessibility(t *testing.T) {
+	accessibilityOnly := PermissionsFromValue(512)
+	if accessibilityOnly.Copy || !accessibilityOnly.Accessibility {
+		t.Fatalf("512 = %+v, want accessibility only", accessibilityOnly)
+	}
+	copyOnly := PermissionsFromValue(16)
+	if !copyOnly.Copy || copyOnly.Accessibility {
+		t.Fatalf("16 = %+v, want copy only", copyOnly)
+	}
+}

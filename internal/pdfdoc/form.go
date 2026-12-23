@@ -506,7 +506,20 @@ func (d *Document) FillForm(values map[string]any) error {
 		d.file.SetObject(field.fieldRef.Num, field.fieldDict)
 	}
 	if acroForm, err := d.acroForm(); err == nil && acroForm != nil {
-		acroForm["NeedAppearances"] = pdfcore.Bool(true)
+		// Text and combo fields get generated appearance streams; list boxes
+		// rely on the viewer regenerating appearances.
+		needsAppearances := false
+		for _, name := range values {
+			_ = name
+		}
+		for _, field := range fields {
+			if field.Type == FormFieldTypeList {
+				if _, changed := values[field.Name]; changed {
+					needsAppearances = true
+				}
+			}
+		}
+		acroForm["NeedAppearances"] = pdfcore.Bool(needsAppearances)
 		if ref, ok := d.catalog["AcroForm"].(pdfcore.Ref); ok {
 			d.file.SetObject(ref.Num, acroForm)
 		}
@@ -619,12 +632,12 @@ func buildFieldTextAppearance(rect Rect, text string) *pdfcore.Stream {
 	if height <= 0 {
 		height = 20
 	}
-	fontSize := height * 0.6
+	fontSize := 11.0
+	if maxSize := height * 0.55; maxSize < fontSize {
+		fontSize = maxSize
+	}
 	if fontSize < 6 {
 		fontSize = 6
-	}
-	if fontSize > 18 {
-		fontSize = 18
 	}
 	textW := textWidth(text, fontSize)
 	if textW > width-4 && textW > 0 {

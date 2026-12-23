@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [v0.3.1] - 2026-12-23
+
+### Fixed
+
+- `PermissionsFromValue` now maps bit 16 to Copy and bit 10 (512) to
+  Accessibility independently, matching the PDF standard security handler
+  instead of treating accessibility as copy permission.
+- Form filling now keeps `NeedAppearances` false when appearance streams are
+  generated for text and combo fields, so viewers keep the styled appearances
+  instead of regenerating plain ones; list boxes still request regeneration.
+- Generated text-field appearance streams use a readable font size clamped to
+  the field height instead of filling the whole box.
+- Sticky-note text annotations now draw a proper note icon (folded corner and
+  text lines) instead of clipping the annotation contents inside the small
+  icon rectangle.
+
 ## [v0.3.0] - 2026-12-22
 
 ### Added

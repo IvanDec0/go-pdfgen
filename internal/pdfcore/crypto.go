@@ -75,7 +75,7 @@ func PermissionsFromValue(value int32) Permissions {
 	return Permissions{
 		Print:            value&4 != 0 || value&2048 != 0,
 		Modify:           value&8 != 0,
-		Copy:             value&16 != 0 || value&512 != 0,
+		Copy:             value&16 != 0,
 		Annotate:         value&32 != 0,
 		FillForms:        value&256 != 0,
 		Accessibility:    value&512 != 0,

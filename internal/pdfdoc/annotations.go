@@ -3,6 +3,7 @@ package pdfdoc
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/IvanDec0/go-pdfgen/internal/pdfcore"
@@ -358,44 +359,44 @@ func (d *Document) drawFormAtRect(page *Page, stream *pdfcore.Stream, rect Rect)
 }
 
 func (d *Document) buildTextAppearance(width, height float64, contents string, color [3]float64) *pdfcore.Stream {
-	lines := []string{}
-	for _, line := range strings.Split(contents, "\n") {
-		lines = append(lines, line)
-	}
+	// Sticky-note icon: colored square, folded corner and three text lines.
+	// The annotation /Contents carries the full note; drawing the text inside
+	// the small icon clips it and looks broken.
+	lineColor := pdfcore.FormatReal(color[0]*0.55 + 0.05)
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("q %s %s %s rg 0 0 %s %s re f 0 0 0 RG 1 w 0.5 0.5 %s %s re S Q\n",
+	b.WriteString(fmt.Sprintf("q %s %s %s rg 0 0 %s %s re f\n",
 		pdfcore.FormatReal(color[0]), pdfcore.FormatReal(color[1]), pdfcore.FormatReal(color[2]),
-		pdfcore.FormatReal(width), pdfcore.FormatReal(height),
-		pdfcore.FormatReal(width-1), pdfcore.FormatReal(height-1)))
-	fontSize := 8.0
-	if height > 24 {
-		fontSize = 9
-	}
-	b.WriteString(fmt.Sprintf("BT /Helvetica %s Tf 0 0 0 rg 2 %s Td\n", pdfcore.FormatReal(fontSize), pdfcore.FormatReal(height-fontSize-2)))
-	for i, line := range lines {
-		if i > 0 {
-			b.WriteString(fmt.Sprintf("0 %s Td\n", pdfcore.FormatReal(-fontSize-1)))
+		pdfcore.FormatReal(width), pdfcore.FormatReal(height)))
+	b.WriteString(fmt.Sprintf("0 0 0 RG 0.8 w 0.4 0.4 %s %s re S\n",
+		pdfcore.FormatReal(width-0.8), pdfcore.FormatReal(height-0.8)))
+	// Folded corner.
+	fold := math.Min(width, height) * 0.28
+	b.WriteString(fmt.Sprintf("0.95 0.95 0.9 rg %s %s m %s %s l %s %s l h f\n",
+		pdfcore.FormatReal(width-fold), pdfcore.FormatReal(height),
+		pdfcore.FormatReal(width), pdfcore.FormatReal(height-fold),
+		pdfcore.FormatReal(width), pdfcore.FormatReal(height)))
+	// Three short text lines.
+	b.WriteString(fmt.Sprintf("%s %s %s RG 1.2 w 1 1 1 m 1 1 l\n", lineColor, lineColor, lineColor))
+	for i := 0; i < 3; i++ {
+		y := height - fold - 4 - float64(i)*math.Max(4, (height-fold-6)/4)
+		if y < 3 {
+			break
 		}
-		b.WriteString(pdfLiteralString(line))
-		b.WriteString(" Tj\n")
+		endX := width - 5
+		if i == 2 {
+			endX = width * 0.62
+		}
+		b.WriteString(fmt.Sprintf("%s %s m %s %s l S\n",
+			pdfcore.FormatReal(4), pdfcore.FormatReal(y), pdfcore.FormatReal(endX), pdfcore.FormatReal(y)))
 	}
-	b.WriteString("ET\n")
+	b.WriteString("Q\n")
+	_ = contents
 	stream := &pdfcore.Stream{
 		Dict: pdfcore.Dict{
 			"Type":    pdfcore.Name("XObject"),
 			"Subtype": pdfcore.Name("Form"),
 			"BBox":    pdfcore.Array{pdfcore.Int(0), pdfcore.Int(0), pdfcore.Real(width), pdfcore.Real(height)},
-			"Resources": pdfcore.Dict{
-				"Font": pdfcore.Dict{
-					"Helvetica": pdfcore.Dict{
-						"Type":     pdfcore.Name("Font"),
-						"Subtype":  pdfcore.Name("Type1"),
-						"BaseFont": pdfcore.Name("Helvetica"),
-						"Encoding": pdfcore.Name("WinAnsiEncoding"),
-					},
-				},
-			},
-			"Filter": pdfcore.Name("FlateDecode"),
+			"Filter":  pdfcore.Name("FlateDecode"),
 		},
 		Data: deflate([]byte(b.String())),
 	}
