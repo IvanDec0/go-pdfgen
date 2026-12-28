@@ -8,6 +8,30 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- New `pdfsign` package for PAdES B-B detached CMS signing and verification
+  using only the standard library (`crypto/*`, `encoding/asn1`). `Sign`
+  rewrites an input PDF with `/SigFlags 3`, an `/FT /Sig` field (with an
+  optional visible `/Rect`/`/AP /N` appearance stream or hidden widget),
+  reserved padded hex `/Contents` and `/ByteRange` covering the whole output
+  except the `<...>` `/Contents` string, preserving pages, page content,
+  annotations and existing AcroForm fields. It supports RSA PKCS#1 v1.5 and
+  ECDSA with SHA-256 (default), SHA-384 and SHA-512, emits `contentType`,
+  `messageDigest`, `signingCertificateV2` (ESSCertIDv2) and `signingTime`
+  signed attributes, embeds the signer certificate and optional chain
+  certificates, and refuses encrypted inputs, already-signed documents and
+  invalid options/keys/certificates/pages/rectangles with typed errors.
+  `Verify` works on arbitrary PDFs (including incremental `/Prev` revisions),
+  discovers nested/inherited signature fields and widget annotations, validates
+  ByteRange structure/coverage and the `/Contents` gap, verifies CMS digest and
+  signature and required signed attributes, checks certificate validity at the
+  signing time and chain trust against caller-provided `Roots`/`Intermediates`,
+  and reports signer metadata, `SignatureValid`, `DigestValid`,
+  `SignedAttributesValid`, `CertValidAtSigningTime`, `ChainTrusted`,
+  `CoversWholeDocument`, `TrailingChanges` and structured warnings (including
+  untrusted root, expired certificate, trailing changes, no verified timestamp
+  and unchecked revocation). Malformed signatures yield per-signature reports
+  instead of panics. Includes `FuzzParseCMS`/`FuzzVerify`, `BenchmarkSign`/
+  `BenchmarkVerify`, `ExampleSign` and runnable `examples/sign`.
 - `pdfedit` positioned text extraction with `Document.ExtractText` and
   `Document.ExtractPageText`. Results are `PageText` values containing
   content-ordered `Glyph`s (decoded Unicode, approximate page-user-space quad

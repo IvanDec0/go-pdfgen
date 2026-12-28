@@ -13,7 +13,9 @@ The `pdfedit` package opens existing PDFs and edits them: page operations,
 merge/split, n-up/booklets, stamps and watermarks, annotations, forms,
 bookmarks, attachments, metadata/XMP, encryption, image extraction, positioned
 text extraction, document inspection, metadata scrubbing, page labels, catalog
-preservation reports and bounded repair of damaged files.
+preservation reports and bounded repair of damaged files. The `pdfsign` package
+signs and verifies PDFs with PAdES B-B detached CMS signatures using RSA or
+ECDSA keys and only the Go standard library.
 
 ## Install
 
@@ -486,6 +488,9 @@ core <- pdfobj, font, image, security, barcode <- engine <- pdfgen
 
 - `pdfgen/` — thin public facade of type aliases, constants, constructors and
   options (`Document` aliases the engine type).
+- `pdfsign/` — public PAdES B-B signing and verification API backed by
+  `internal/pdfsign/` (DER/CMS codec, ByteRange handling and field discovery),
+  using `internal/pdfcore`/`internal/pdfdoc` and only standard-library crypto.
 - `internal/core/` — pure domain model: units, formats, colors, options,
   metadata, table/annotation/form/gradient/barcode/encryption types and typed
   errors.
@@ -764,6 +769,74 @@ refuses the file with `pdfedit.ErrRepairEncrypted` because the key cannot be
 derived. Repaired documents serialize to a clean classic-xref PDF that reopens
 without repair and validates.
 
+## Digital signatures (PAdES B-B)
+
+```go
+signed, report, err := pdfsign.Sign(pdfBytes, pdfsign.SignOptions{
+	Signer:       signer, // crypto.Signer: *rsa.PrivateKey or *ecdsa.PrivateKey
+	Certificate:  cert,   // *x509.Certificate matching Signer
+	Certificates: []*x509.Certificate{intermediate},
+	SigningTime:  time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC),
+	Name:         "Ada Lovelace",
+	Reason:       "Approval",
+	Location:     "Buenos Aires",
+	Appearance: &pdfsign.Appearance{ // nil for an invisible signature
+		Page: 1, // one-based
+		Rect: pdfsign.Rect{X1: 300, Y1: 50, X2: 560, Y2: 130},
+	},
+})
+if err != nil {
+	log.Fatal(err)
+}
+reports, err := pdfsign.Verify(signed, pdfsign.VerifyOptions{Roots: roots})
+```
+
+`Sign` performs a full rewrite of the input with a reserved, zero-padded hex
+`/Contents` placeholder and `/ByteRange` covering the whole output except the
+`<...>` `/Contents` string. It supports RSA PKCS#1 v1.5 and ECDSA with SHA-256
+(default), SHA-384 or SHA-512, emits a detached CMS `SignedData` with
+`contentType`, `messageDigest`, `signingCertificateV2` (ESSCertIDv2) and
+`signingTime` signed attributes, embeds the signer certificate plus any
+supplied chain certificates, and writes `/Filter /Adobe.PPKLite`,
+`/SubFilter /ETSI.CAdES.detached`, `/Type /Sig`, `/M`, `/Name`, `/Reason` and
+`/Location`. Existing pages, content streams, annotations and AcroForm fields
+are preserved; the new `/FT /Sig` field is appended to `/Fields` with
+`/SigFlags 3`. Visible signatures add a widget annotation with `/Rect` and an
+`/AP /N` Form XObject appearance stream without touching page content;
+invisible signatures use a hidden widget on page 1 when the document has pages.
+
+Typed errors refuse encrypted inputs (`ErrEncrypted`), documents that already
+contain a signature (`ErrAlreadySigned`), invalid options (`ErrInvalidOptions`),
+mismatched or unsupported signers/certificates (`ErrInvalidSigner`),
+unsupported digests (`ErrUnsupportedDigest`), invalid pages (`ErrInvalidPage`)
+and invalid rectangles (`ErrInvalidRect`). Expired certificates are not
+rejected at signing time; verification reports their validity at the signing
+time.
+
+`Verify` works on arbitrary PDF bytes, including incremental revisions with
+`/Prev` chains, and returns one `SignatureReport` per signature field, finding
+nested and inherited AcroForm fields plus widget annotations. For each
+signature it validates `/ByteRange` structure, coverage (`CoversWholeDocument`,
+`TrailingChanges`) and that the gap matches the `/Contents` region; decodes the
+CMS `SignedData`; matches the signer certificate; checks `contentType`,
+`messageDigest` against the ByteRange bytes and `signingCertificateV2`; verifies
+the RSA or ECDSA signature over the DER SET OF signed attributes; checks
+certificate validity at the signing time (or now when absent); and verifies
+chain trust using caller-provided `Roots`/`Intermediates` (embedded roots are
+never trusted implicitly). Reports expose `SignatureValid`, `DigestValid`,
+`SignedAttributesValid`, `CertValidAtSigningTime`, `ChainTrusted`, signer
+subject/issuer/serial, signing time, digest algorithm, SubFilter, signature
+metadata and structured `Warnings` (untrusted root, expired/not-yet-valid
+certificate, trailing changes, no timestamp, revocation not checked, and
+others). Malformed individual signatures produce a report with `Error` and
+warnings instead of panicking; only document-level failures such as malformed
+or encrypted PDFs return an error from `Verify`.
+
+PAdES B-T/timestamps, DocMDP/certification signatures, incremental
+countersigning, network OCSP/CRL revocation checking and network access are not
+implemented. PAdES B-B signatures always report the absence of a verified
+timestamp and unchecked revocation.
+
 ## Compatibility and known limits
 
 - **Pure Go, stdlib only**: no CGo and no external dependencies.
@@ -793,9 +866,15 @@ without repair and validates.
   shaping (Arabic/Indic ligatures), OpenType CFF outlines and variable fonts
   are not implemented.
 - **Encryption**: Standard Security Handler revisions 2-6 with RC4-40,
-  RC4-128, AES-128 and AES-256; public-key encryption and digital signatures
-  are not implemented. Passwords use PDFDocEncoding-like single-byte
-  conversion (Latin-1) with UTF-8 fallback for other runes.
+  RC4-128, AES-128 and AES-256; public-key encryption is not implemented.
+  Passwords use PDFDocEncoding-like single-byte conversion (Latin-1) with
+  UTF-8 fallback for other runes.
+- **Digital signatures**: `pdfsign` provides PAdES B-B detached CMS signing
+  and verification with RSA/ECDSA and SHA-256/384/512. It refuses encrypted
+  PDFs and documents that already contain a signature; PAdES B-T timestamps,
+  DocMDP/certification, incremental countersigning and OCSP/CRL revocation
+  checking are not implemented. Visible appearance text uses core Helvetica
+  WinAnsi encoding.
 - **Forms**: fields are created with initial values and appearance streams;
   form calculation scripts, validation scripts and XFDF/FDF import/export are
   not implemented.
@@ -838,6 +917,7 @@ go run ./examples/extract                     # generate PDF in memory and extra
 go run ./examples/inspect                     # inspect, label and scrub an in-memory PDF
 go run ./examples/catalog                     # preserve catalog structures across extraction
 go run ./examples/repair                      # repair a truncated PDF and print the report
+go run ./examples/sign /tmp/signed.pdf        # sign, verify and optionally write a PDF
 ```
 
 `examples/complex` generates a rich four-page document with gradients,
@@ -849,7 +929,8 @@ embedded attachment.
 `pdfgen/example_test.go` contains godoc examples (`ExampleNew`,
 `ExampleDocument_Table`, `ExampleDocument_Code128`, `ExampleWithEncryption`);
 `pdfedit/inspect_test.go` contains `ExampleDocument_Inspect` and
-`ExampleDocument_SetPageLabels`.
+`ExampleDocument_SetPageLabels`; `pdfsign/example_test.go` contains
+`ExampleSign`.
 
 ## Development
 
