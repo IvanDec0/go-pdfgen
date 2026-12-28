@@ -11,7 +11,8 @@ gradients and barcodes, add interactive forms, annotations and attachments,
 optionally encrypt the result, and write the PDF to bytes, a writer or a file.
 The `pdfedit` package opens existing PDFs and edits them: page operations,
 merge/split, n-up/booklets, stamps and watermarks, annotations, forms,
-bookmarks, attachments, metadata, encryption and image extraction.
+bookmarks, attachments, metadata, encryption, image extraction and positioned
+text extraction.
 
 ## Install
 
@@ -545,10 +546,48 @@ func main() {
 `pdfedit` supports merge and page ranges, split/extract, remove/reorder,
 rotate, crop, n-up/booklet imposition, stamps/watermarks/page numbers/Bates,
 annotations and flattening, AcroForm listing/filling/locking/flattening,
-bookmarks, attachments, metadata/XMP, image extraction, validation,
-optimization and RC4/AES encryption and decryption. Passwords are supplied with
-`pdfedit.WithPassword`; damaged cross-reference data can be recovered with
-`pdfedit.WithRepair(true)`.
+bookmarks, attachments, metadata/XMP, image extraction, positioned text
+extraction, validation, optimization and RC4/AES encryption and decryption.
+Passwords are supplied with `pdfedit.WithPassword`; damaged cross-reference
+data can be recovered with `pdfedit.WithRepair(true)`.
+
+### Positioned text extraction
+
+```go
+pages, err := doc.ExtractText(pdfedit.TextOptions{Pages: []int{1, 2}})
+if err != nil {
+	log.Fatal(err)
+}
+for _, page := range pages {
+	fmt.Printf("page %d: %q (%d glyphs)\n", page.Page, page.Text, len(page.Glyphs))
+	for _, warning := range page.Warnings {
+		log.Printf("page %d warning %s: %s", warning.Page, warning.Code, warning.Message)
+	}
+	if len(page.Glyphs) > 0 {
+		fmt.Println(page.Glyphs[0].Bounds()) // page user space, points
+	}
+}
+```
+
+`ExtractText` returns glyphs in content order, including text from Form
+XObjects at the point where `Do` is executed. Each `Glyph` carries decoded
+Unicode `Text`, an approximate bounding `Quad` in page user space (points,
+origin bottom-left, ordered bottom-left/bottom-right/top-right/top-left;
+page `/Rotate` is not applied), `Width`, and effective `Size`; `Bounds()`
+returns the axis-aligned rectangle. `PageText.Text` is the content-order
+concatenation of glyph text with no implicit spaces or line breaks.
+`ExtractPageText(page, opts)` extracts one page.
+
+The extractor reads simple Type1/TrueType fonts (Standard, WinAnsi and
+MacRoman encodings, `/Differences`, `/Widths`, descriptors and standard-14
+metrics) and Type0/CID fonts with Identity-H, `/W`/`/DW` widths and parsed
+`/ToUnicode` CMaps (`codespacerange`, `bfchar`, `bfrange` including array form
+and UTF-16BE surrogate pairs). Missing Type0 ToUnicode falls back to decoding
+Identity-H codes as UTF-16BE with a warning; Type3 fonts, vertical writing and
+unsupported predefined CMaps are skipped with structured `TextWarning`s.
+`TextOptions` can select pages and bound glyphs, decoded content bytes,
+content-stream tokens and Form XObject depth; limits fail with
+`pdfedit.ErrTextLimit`.
 
 ## Compatibility and known limits
 
@@ -561,6 +600,11 @@ optimization and RC4/AES encryption and decryption. Passwords are supplied with
 - **PDF syntax coverage**: classic xref tables, xref streams, object streams,
   incremental updates, common stream filters and a repair fallback for damaged
   cross-reference data. Editing rewrites documents with a classic xref table.
+- **Text extraction**: content-order glyph extraction with approximate
+  geometry for horizontal text; no reflow, line-breaking or page `/Rotate`
+  transform is applied. Type3 fonts, vertical writing and non-Identity CMaps
+  without a usable ToUnicode mapping are skipped with warnings. Extraction
+  bounds decoded content, tokens, Form XObject depth and glyph count.
 - **Core and TrueType fonts**: core fonts are limited to WinAnsiEncoding;
   embedded TrueType supports BMP UTF-8 with Identity-H subsetting. Complex
   shaping (Arabic/Indic ligatures), OpenType CFF outlines and variable fonts
@@ -594,6 +638,7 @@ go run ./examples/basic /tmp/basic.pdf
 go run ./examples/report /tmp/report.pdf
 go run ./examples/complex /tmp/complex.pdf
 go run ./examples/form /tmp/interactive.pdf   # user password: reader
+go run ./examples/extract                     # generate PDF in memory and extract text
 ```
 
 `examples/complex` generates a rich four-page document with gradients,

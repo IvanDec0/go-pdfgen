@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `pdfedit` positioned text extraction with `Document.ExtractText` and
+  `Document.ExtractPageText`. Results are `PageText` values containing
+  content-ordered `Glyph`s (decoded Unicode, approximate page-user-space quad
+  and `Bounds()`, effective size and advance width), concatenated plain
+  `Text`, and structured `TextWarning`s. `TextOptions` supports page selection
+  and explicit glyph, decoded-content-byte, token and Form XObject depth
+  limits; limits return `pdfedit.ErrTextLimit`.
+- Content-stream tokenizer and parser (`internal/pdfcontent`) preserving
+  operator/operand byte spans for lossless operator-level rewriting, with
+  arrays/dictionaries, string escapes, hex strings, comments, inline image
+  skipping, bounded tokens/depth and edit application.
+- Font/ToUnicode reader supporting simple Type1/TrueType fonts
+  (Standard/WinAnsi/MacRoman encodings, Differences, Widths, descriptors and
+  standard-14 metrics), Type0 Identity-H/CID fonts (`W`/`DW`, width ranges),
+  ToUnicode CMaps (`codespacerange`, `bfchar`, `bfrange` array form, UTF-16BE
+  surrogate pairs), nested Form XObjects and text state/text-showing operators
+  (`TJ`, `'`, `"`, matrices, spacing, scaling, rise and leading). Type3 fonts,
+  vertical writing and unsupported predefined CMaps emit typed warnings.
+- Bounded decoded stream decoding (`pdfcore.DecodeStreamLimit` /
+  `DecodeFiltersLimit`) with `ErrStreamLimit`.
+- Runnable `examples/extract` program and public `pdfedit` example.
+
 ## [v0.3.1] - 2026-12-23
 
 ### Fixed

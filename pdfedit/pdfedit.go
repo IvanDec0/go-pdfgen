@@ -1,6 +1,7 @@
 // Package pdfedit reads and edits existing PDF documents: page operations,
 // merge and split, imposition, stamps, annotations, bookmarks, attachments,
-// metadata, forms, encryption and image extraction.
+// metadata, forms, encryption, image extraction and positioned text
+// extraction.
 //
 // It shares the pure-Go PDF syntax layer with package pdfgen and adds no
 // external dependencies.
@@ -23,6 +24,42 @@ type PageInfo = pdfdoc.PageInfo
 
 // Rect is a PDF rectangle in points.
 type Rect = pdfdoc.Rect
+
+// Point is a coordinate pair in PDF page user space (points, origin at the
+// bottom-left of the page).
+type Point = pdfdoc.Point
+
+// Glyph is one decoded character or glyph in content order.
+type Glyph = pdfdoc.Glyph
+
+// PageText is the extraction result for one page.
+type PageText = pdfdoc.PageText
+
+// TextOptions configures Document.ExtractText and Document.ExtractPageText.
+type TextOptions = pdfdoc.TextOptions
+
+// TextWarningCode identifies a text extraction warning category.
+type TextWarningCode = pdfdoc.TextWarningCode
+
+// TextWarning is a structured warning produced during text extraction.
+type TextWarning = pdfdoc.TextWarning
+
+// Text extraction warning codes.
+const (
+	TextWarningType3Font           = pdfdoc.TextWarningType3Font
+	TextWarningMissingToUnicode    = pdfdoc.TextWarningMissingToUnicode
+	TextWarningInvalidToUnicode    = pdfdoc.TextWarningInvalidToUnicode
+	TextWarningUnsupportedCMap     = pdfdoc.TextWarningUnsupportedCMap
+	TextWarningUnsupportedEncoding = pdfdoc.TextWarningUnsupportedEncoding
+	TextWarningUnsupportedFont     = pdfdoc.TextWarningUnsupportedFont
+	TextWarningMissingFont         = pdfdoc.TextWarningMissingFont
+	TextWarningVerticalWriting     = pdfdoc.TextWarningVerticalWriting
+	TextWarningUnmappedGlyph       = pdfdoc.TextWarningUnmappedGlyph
+	TextWarningMalformedContent    = pdfdoc.TextWarningMalformedContent
+	TextWarningFormDepth           = pdfdoc.TextWarningFormDepth
+	TextWarningFormCycle           = pdfdoc.TextWarningFormCycle
+	TextWarningOptionalContent     = pdfdoc.TextWarningOptionalContent
+)
 
 // Metadata is the document information dictionary.
 type Metadata = pdfdoc.Metadata
@@ -106,6 +143,7 @@ var (
 	ErrSelectionOutOfRange = pdfdoc.ErrSelectionOutOfRange
 	ErrAttachmentNotFound  = pdfdoc.ErrAttachmentNotFound
 	ErrNoBookmark          = pdfdoc.ErrNoBookmark
+	ErrTextLimit           = pdfdoc.ErrTextLimit
 )
 
 // DefaultPermissions returns permissions that allow every operation.
