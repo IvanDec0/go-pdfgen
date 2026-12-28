@@ -66,6 +66,26 @@ func TestParseObjects(t *testing.T) {
 	}
 }
 
+func TestDecodeFiltersLimit(t *testing.T) {
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	_, _ = w.Write(bytes.Repeat([]byte("a"), 100))
+	_ = w.Close()
+	if _, err := DecodeFiltersLimit(z.Bytes(), []string{"FlateDecode"}, nil, 50); !errors.Is(err, ErrStreamLimit) {
+		t.Fatalf("flate limit err = %v, want ErrStreamLimit", err)
+	}
+	out, err := DecodeFiltersLimit(z.Bytes(), []string{"FlateDecode"}, nil, 100)
+	if err != nil || len(out) != 100 {
+		t.Fatalf("flate exact limit = %d bytes, %v", len(out), err)
+	}
+	if _, err := DecodeFiltersLimit(bytes.Repeat([]byte("x"), 11), nil, nil, 10); !errors.Is(err, ErrStreamLimit) {
+		t.Fatalf("raw limit err = %v, want ErrStreamLimit", err)
+	}
+	if _, err := DecodeFiltersLimit([]byte{10, 'a', 'b', 'c', 'd'}, []string{"RunLengthDecode"}, nil, 3); !errors.Is(err, ErrStreamLimit) {
+		t.Fatalf("runlength limit err = %v, want ErrStreamLimit", err)
+	}
+}
+
 func TestDecodeFilters(t *testing.T) {
 	var z bytes.Buffer
 	w := zlib.NewWriter(&z)

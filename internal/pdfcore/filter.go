@@ -12,45 +12,60 @@ import (
 // ErrUnsupportedFilter reports a stream filter this package cannot decode.
 var ErrUnsupportedFilter = errors.New("pdfcore: unsupported stream filter")
 
+// ErrStreamLimit reports that decoded stream data exceeded a caller limit.
+var ErrStreamLimit = errors.New("pdfcore: stream size limit exceeded")
+
 // DecodeFilters applies a filter pipeline to raw stream data. filters and
 // parms must be resolved (no indirect references). parms may be shorter than
 // filters or contain nil entries.
 func DecodeFilters(data []byte, filters []string, parms []Dict) ([]byte, error) {
+	return DecodeFiltersLimit(data, filters, parms, 0)
+}
+
+// DecodeFiltersLimit applies a filter pipeline with an optional maximum decoded
+// size. A limit <= 0 means unlimited. Exceeding limit returns ErrStreamLimit.
+func DecodeFiltersLimit(data []byte, filters []string, parms []Dict, limit int) ([]byte, error) {
 	current := data
 	for i, name := range filters {
 		var parm Dict
 		if i < len(parms) {
 			parm = parms[i]
 		}
-		decoded, err := decodeFilter(current, name, parm)
+		decoded, err := decodeFilter(current, name, parm, limit)
 		if err != nil {
 			return nil, fmt.Errorf("pdfcore: decode %s: %w", name, err)
 		}
+		if limit > 0 && len(decoded) > limit {
+			return nil, fmt.Errorf("pdfcore: decode %s: %w", name, ErrStreamLimit)
+		}
 		current = decoded
+	}
+	if limit > 0 && len(current) > limit {
+		return nil, ErrStreamLimit
 	}
 	return current, nil
 }
 
-func decodeFilter(data []byte, name string, parms Dict) ([]byte, error) {
+func decodeFilter(data []byte, name string, parms Dict, limit int) ([]byte, error) {
 	switch name {
 	case "FlateDecode", "Fl":
-		decoded, err := flateDecode(data)
+		decoded, err := flateDecode(data, limit)
 		if err != nil {
 			return nil, err
 		}
 		return applyPredictor(decoded, parms)
 	case "LZWDecode", "LZW":
-		decoded, err := lzwDecode(data, parms)
+		decoded, err := lzwDecode(data, parms, limit)
 		if err != nil {
 			return nil, err
 		}
 		return applyPredictor(decoded, parms)
 	case "ASCIIHexDecode", "AHx":
-		return asciiHexDecode(data)
+		return asciiHexDecode(data, limit)
 	case "ASCII85Decode", "A85":
-		return ascii85Decode(data)
+		return ascii85Decode(data, limit)
 	case "RunLengthDecode", "RL":
-		return runLengthDecode(data)
+		return runLengthDecode(data, limit)
 	case "Crypt":
 		// Identity crypt filter; decryption is handled at the object layer.
 		return data, nil
@@ -62,22 +77,48 @@ func decodeFilter(data []byte, name string, parms Dict) ([]byte, error) {
 	}
 }
 
-func flateDecode(data []byte) ([]byte, error) {
+func readAllLimit(r io.Reader, limit int) ([]byte, error) {
+	if limit <= 0 {
+		return io.ReadAll(r)
+	}
+	out, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	if err != nil {
+		return out, err
+	}
+	if len(out) > limit {
+		return nil, ErrStreamLimit
+	}
+	return out, nil
+}
+
+func flateDecode(data []byte, limit int) ([]byte, error) {
 	zr, err := zlib.NewReader(bytes.NewReader(data))
 	if err == nil {
-		out, readErr := io.ReadAll(zr)
+		out, readErr := readAllLimit(zr, limit)
 		closeErr := zr.Close()
+		if errors.Is(readErr, ErrStreamLimit) {
+			return nil, ErrStreamLimit
+		}
 		if readErr == nil || (errors.Is(readErr, io.ErrUnexpectedEOF) && len(out) > 0) {
 			_ = closeErr
+			if limit > 0 && len(out) > limit {
+				return nil, ErrStreamLimit
+			}
 			return out, nil
 		}
 		// Fall through to raw deflate recovery.
 	}
 	fr := flate.NewReader(bytes.NewReader(data))
-	out, readErr := io.ReadAll(fr)
+	out, readErr := readAllLimit(fr, limit)
 	_ = fr.Close()
+	if errors.Is(readErr, ErrStreamLimit) {
+		return nil, ErrStreamLimit
+	}
 	if readErr != nil && !(errors.Is(readErr, io.ErrUnexpectedEOF) && len(out) > 0) {
 		return nil, readErr
+	}
+	if limit > 0 && len(out) > limit {
+		return nil, ErrStreamLimit
 	}
 	return out, nil
 }
@@ -220,8 +261,8 @@ func abs(v int) int {
 	return v
 }
 
-func asciiHexDecode(data []byte) ([]byte, error) {
-	var digits []byte
+func asciiHexDecode(data []byte, limit int) ([]byte, error) {
+	digits := make([]byte, 0, len(data)/2)
 	for _, c := range data {
 		if c == '>' {
 			break
@@ -237,6 +278,9 @@ func asciiHexDecode(data []byte) ([]byte, error) {
 	if len(digits)%2 == 1 {
 		digits = append(digits, '0')
 	}
+	if limit > 0 && len(digits)/2 > limit {
+		return nil, ErrStreamLimit
+	}
 	out := make([]byte, len(digits)/2)
 	for i := range out {
 		out[i] = hexValue(digits[i*2])<<4 | hexValue(digits[i*2+1])
@@ -244,7 +288,7 @@ func asciiHexDecode(data []byte) ([]byte, error) {
 	return out, nil
 }
 
-func ascii85Decode(data []byte) ([]byte, error) {
+func ascii85Decode(data []byte, limit int) ([]byte, error) {
 	var out bytes.Buffer
 	group := make([]byte, 0, 5)
 	flush := func(count int) error {
@@ -275,6 +319,9 @@ func ascii85Decode(data []byte) ([]byte, error) {
 			if len(group) != 0 {
 				return nil, errors.New("z inside ASCII85 group")
 			}
+			if limit > 0 && out.Len()+4 > limit {
+				return nil, ErrStreamLimit
+			}
 			out.Write([]byte{0, 0, 0, 0})
 			continue
 		}
@@ -283,6 +330,9 @@ func ascii85Decode(data []byte) ([]byte, error) {
 		}
 		group = append(group, c)
 		if len(group) == 5 {
+			if limit > 0 && out.Len()+4 > limit {
+				return nil, ErrStreamLimit
+			}
 			if err := flush(4); err != nil {
 				return nil, err
 			}
@@ -293,6 +343,9 @@ func ascii85Decode(data []byte) ([]byte, error) {
 		if count > 4 {
 			count = 4
 		}
+		if limit > 0 && out.Len()+count > limit {
+			return nil, ErrStreamLimit
+		}
 		if err := flush(count); err != nil {
 			return nil, err
 		}
@@ -300,7 +353,7 @@ func ascii85Decode(data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func runLengthDecode(data []byte) ([]byte, error) {
+func runLengthDecode(data []byte, limit int) ([]byte, error) {
 	var out bytes.Buffer
 	for i := 0; i < len(data); {
 		length := int(data[i])
@@ -313,6 +366,9 @@ func runLengthDecode(data []byte) ([]byte, error) {
 			if i+count > len(data) {
 				count = len(data) - i
 			}
+			if limit > 0 && out.Len()+count > limit {
+				return nil, ErrStreamLimit
+			}
 			out.Write(data[i : i+count])
 			i += count
 		default:
@@ -320,6 +376,9 @@ func runLengthDecode(data []byte) ([]byte, error) {
 				return out.Bytes(), nil
 			}
 			count := 257 - length
+			if limit > 0 && out.Len()+count > limit {
+				return nil, ErrStreamLimit
+			}
 			for j := 0; j < count; j++ {
 				out.WriteByte(data[i])
 			}
@@ -329,7 +388,7 @@ func runLengthDecode(data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func lzwDecode(data []byte, parms Dict) ([]byte, error) {
+func lzwDecode(data []byte, parms Dict, limit int) ([]byte, error) {
 	earlyChange := 1
 	if parms != nil {
 		if value, ok := parms.IntValue("EarlyChange"); ok {
@@ -374,6 +433,9 @@ func lzwDecode(data []byte, parms Dict) ([]byte, error) {
 			entry = append(append([]byte(nil), previous...), previous[0])
 		} else {
 			return nil, fmt.Errorf("invalid LZW code %d", code)
+		}
+		if limit > 0 && out.Len()+len(entry) > limit {
+			return nil, ErrStreamLimit
 		}
 		out.Write(entry)
 		if previous != nil {

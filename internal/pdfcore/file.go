@@ -804,6 +804,17 @@ func (f *File) DecodeStream(stream *Stream) ([]byte, error) {
 	return DecodeFilters(stream.Data, filters, parms)
 }
 
+// DecodeStreamLimit decodes a stream's filter pipeline and fails with
+// ErrStreamLimit when the decoded bytes exceed limit. A limit <= 0 means
+// unlimited.
+func (f *File) DecodeStreamLimit(stream *Stream, limit int) ([]byte, error) {
+	filters, parms, err := f.streamFilterSpec(stream.Dict)
+	if err != nil {
+		return nil, err
+	}
+	return DecodeFiltersLimit(stream.Data, filters, parms, limit)
+}
+
 // SetObject stores an object under num and marks it loaded.
 func (f *File) SetObject(num int, obj Object) {
 	f.objects[num] = obj
