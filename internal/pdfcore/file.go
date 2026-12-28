@@ -958,6 +958,16 @@ func (f *File) HasObject(num int) bool {
 	return ok && entry.kind != entryFree
 }
 
+// ObjectOffset returns the byte offset of a plain in-use indirect object.
+// It reports false for free, missing and compressed (object stream) objects.
+func (f *File) ObjectOffset(num int) (int, bool) {
+	entry, ok := f.xref[num]
+	if !ok || entry.kind != entryInUse || entry.offset < 0 || entry.offset >= int64(len(f.data)) {
+		return 0, false
+	}
+	return int(entry.offset), true
+}
+
 // SummaryString returns a short human-readable description for diagnostics.
 func (f *File) SummaryString() string {
 	return fmt.Sprintf("PDF %s, %d objects, encrypted=%t", strings.TrimSpace(f.version), f.maxObj, f.encrypted)
