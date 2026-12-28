@@ -1,8 +1,9 @@
 // Package pdfedit reads and edits existing PDF documents: page operations,
 // merge and split, imposition, stamps, annotations, bookmarks, attachments,
 // metadata, forms, encryption, image extraction, positioned text extraction,
-// document inspection, metadata scrubbing, page labels, catalog preservation
-// reports and bounded repair of damaged files.
+// document inspection, metadata scrubbing, content-level verified redaction,
+// page labels, catalog preservation reports and bounded repair of damaged
+// files.
 //
 // It shares the pure-Go PDF syntax layer with package pdfgen and adds no
 // external dependencies.

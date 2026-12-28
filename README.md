@@ -12,8 +12,9 @@ optionally encrypt the result, and write the PDF to bytes, a writer or a file.
 The `pdfedit` package opens existing PDFs and edits them: page operations,
 merge/split, n-up/booklets, stamps and watermarks, annotations, forms,
 bookmarks, attachments, metadata/XMP, encryption, image extraction, positioned
-text extraction, document inspection, metadata scrubbing, page labels, catalog
-preservation reports and bounded repair of damaged files. The `pdfsign` package
+text extraction, document inspection, metadata scrubbing, content-level
+redaction, page labels, catalog preservation reports and bounded repair of
+damaged files. The `pdfsign` package
 signs and verifies PDFs with PAdES B-B detached CMS signatures using RSA or
 ECDSA keys and only the Go standard library.
 
@@ -657,6 +658,121 @@ original encryption unless `Document.Decrypt` or `SaveOptions.Decrypt` is
 used. `ScrubReport` reports counts and removed names, and
 `pdfedit.ErrScrubIncomplete` is returned if verification fails.
 
+### Content-level redaction
+
+```go
+rect := pdfedit.Rect{X1: 40, Y1: 300, X2: 550, Y2: 360} // page user space, points
+opts := pdfedit.RedactOptions{
+	Targets: []pdfedit.RedactTarget{
+		{Page: 1, Term: "SSN 123-45-6789"},
+		{Page: 0, Regex: `SECRET-\d+`},
+		{Page: 2, Rect: &rect},
+	},
+	OptionalContent: pdfedit.OptionalContentStripHidden,
+}
+matches, err := pdfedit.FindMatches(data, opts) // preview without mutating
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(len(matches))
+out, report, err := pdfedit.Redact(data, opts)
+if err != nil {
+	log.Fatal(err) // nil output; verification/detection failed closed
+}
+fmt.Println(report.Verified, report.GlyphsRemoved, report.ImagesBlanked,
+	report.FormsRedacted, report.AnnotationsRemoved, report.Warnings)
+```
+
+`pdfedit.Redact(input, opts)` is a safe file-in/bytes-out operation: it opens
+the input, rewrites targeted content and sanitizes the document, serializes a
+full rewrite, reopens and verifies the result, and only then returns bytes.
+On any error or verification failure the returned bytes are `nil`; a
+half-redacted file is never emitted. `report` is a structured `RedactReport`
+with glyph/op/path/shading/image/form/outline/sanitization counts, warnings
+and `Verification` checks (`TextTargetsAbsent`, `RegionTargetsClear`,
+`SanitizationVerified`, `PagesPreserved`, `ContentReadable`,
+`UnchangedPages`). `FindMatches` returns read-only `RedactionMatch` previews
+(term/regex matches spanning glyphs plus one match per glyph intersecting a
+region target) with zero-based glyph indexes into `ExtractText`.
+
+Targets select one-based pages. `Term` and `Regex` match the NFKC-normalized
+content-order page text (`Page` 0 means every page; `Page` > 0 restricts the
+target to that page) and remove every overlapping glyph, including multi-glyph
+and cross-operator matches. Matching uses per-glyph normalization followed by
+concatenation; a compact pure-Go NFKC implementation covers Latin, Greek and
+Cyrillic canonical decompositions/composition, Hangul, fullwidth forms,
+ligatures, typographic spaces, super/subscripts and common compatibility
+characters. `Rect` targets are axis-aligned rectangles in unrotated default
+page user space in points with origin at the page origin and y up, matching
+`ExtractText` glyph quads; page `/Rotate` and `CropBox` offsets are not applied
+to `Rect` coordinates. It matches glyph quads (convex separating axis test)
+and path/image/shading geometry.
+
+Text removal rewrites `Tj`, `TJ`, `'` and `"` operands: targeted code bytes
+are removed, surviving glyph codes (including 2-byte Type0 codes and
+multi-rune mappings) are preserved, and removed advances are replaced with TJ
+kerning compensation so remaining glyphs keep their positions. Character/word
+spacing, horizontal scaling, text rise, leading, `Tm`/`cm` matrices, invisible
+`Tr 3` text and multi-glyph matches are handled. If all glyphs in an operator
+are removed, the string operands are dropped; an adjustment-only TJ remains
+only when needed to preserve later text positions (or the operator is removed
+when no advance remains). Type3 fonts, vertical writing, unsupported CMaps,
+unmapped glyphs on text-target pages, malformed content and missing fonts fail
+closed with `ErrRedactUnsupported` when they intersect a target (unrelated
+text on non-targeted pages passes through).
+
+Vector graphics track path construction (`m`, `l`, `c`, `v`, `y`, `re`, `h`),
+CTM and `q`/`Q`, line width/join miter expansion and clipping. A painted path
+whose (stroke-expanded) bounding box intersects a region target has its
+painting operator replaced with `n` so the path is discarded; intersecting
+shadings (`sh`) are neutralized based on their clipping bounds; inline images
+(`BI`/`ID`/`EI`) intersecting a target fail closed unless
+`RemoveUnsupportedInlineImages` removes them. Images drawn with `Do`: fully
+covered images have the `Do` removed and their resource/object pruned when
+unreferenced; partially covered images are blanked and rewritten with
+copy-on-write resource names. Supported image codecs are raw and
+`FlateDecode` samples (DeviceGray/RGB/CMYK/Indexed, 1/2/4/8-bit, with
+predictors; Gray/RGB blank to white, CMYK to 0, Indexed to index 0), stencil
+`ImageMask`, `DCTDecode` JPEG (decoded and re-encoded with stdlib
+`image/jpeg`, default quality 85 via `JPEGQuality`), and `SMask` streams
+(blanked to transparent consistently). Other codecs (JPX/JBIG2/CCITT/LZW),
+`/Mask` entries or unsupported color spaces fail closed with
+`ErrRedactUnsupported`; `RemoveUnsupportedImages` removes the whole
+overlapping image instead. Form XObjects recurse with their own `/Matrix` and
+`/Resources`, bounded by `MaxFormDepth`, and shared images/forms are never
+mutated in place; modified objects become fresh copies referenced only by the
+redacted page.
+
+Redaction applies privacy-complete sanitization by reusing
+`ScrubMetadata`: `/Info`, XMP, JavaScript/OpenAction/`/AA`, AcroForm/XFA,
+annotations (default all; `KeepAnnotations` retains non-intersecting,
+non-target-text annotations after action stripping), attachments (default all;
+`KeepAttachments` opts in), thumbnails and associated files are removed,
+structure tree/`MarkInfo`/`StructParents` are dropped, and outline/bookmark
+entries whose titles match text targets are removed (malformed outlines are
+dropped with a warning). Hidden optional content is refused by default with
+`ErrRedactOptionalContent`; `OptionalContentStripHidden` removes hidden
+marked-content content and hidden optional-content XObjects while still
+failing closed on undetermined visibility. The document is always fully
+rewritten with classic xref output and unreachable objects pruned (never
+incremental); verification reopens the output and checks normalized text,
+decoded content string operands, region geometry/images, sanitization,
+raw-byte sentinels from removed structures, page count and unchanged text
+geometry on non-targeted pages.
+
+Limits (`RedactOptions`, all fail with `ErrRedactLimit`): default 10,000 pages,
+10,000 targets, 1,000,000 glyphs, 16 MiB decoded content per page, 1,000,000
+tokens, Form depth 16, 50,000,000 image pixels and 64 MiB decoded image/mask
+data. Encrypted input is always refused with `ErrRedactEncrypted` (no
+password flow). Invalid targets fail with `ErrRedactInvalidTarget` (exactly
+one of Term/Regex/Rect, non-empty valid regex that does not match empty text,
+rect requires a valid page and positive area). Fail-closed failures return
+typed errors and nil bytes; `ErrRedactVerification` indicates a post-rewrite
+verification failure. Raster text in images is not OCR'd, glyph outlines
+inside embedded font subsets (or fonts shared with non-targeted pages) may
+remain in the font program, and neutralized paths leave their construction
+coordinates in the content stream even though their painting operator is `n`.
+
 ### XMP metadata and page labels
 
 `Document.XMP()`/`SetXMP()` keep returning/setting the raw XML packet;
@@ -898,6 +1014,19 @@ timestamp and unchecked revocation.
   content, outlines, structure tree text, or metadata embedded inside image
   pixels. Page labels are preserved across scrub and remapped by page
   operations.
+- **Redaction limits**: `pdfedit.Redact` redacts supported horizontal text,
+  vector painting, shadings, Flate/raw/DCT images and Form XObjects; Type3,
+  vertical text, unsupported CMaps, unmapped glyphs on text-target pages,
+  malformed content, intersecting inline images (unless removed) and
+  unsupported image codecs fail closed. Text matching uses a compact pure-Go
+  NFKC table (Latin/Greek/Cyrillic canonical forms, Hangul, common
+  compatibility mappings) rather than full Unicode normalization tables.
+  Raster text is not recognized (no OCR), embedding font programs may retain
+  glyph outlines, neutralized paths keep path-construction coordinates, and
+  pattern/Type3 glyph content and arbitrary content outside page/Form streams
+  are not interpreted. Verification checks extracted text and decoded string
+  operands, geometry, sanitization and collected raw-byte sentinels; it cannot
+  prove the absence of pixel-identical raster text.
 - **Repair limits**: recovery scans plain indirect objects and object streams
   whose stream object is recoverable; compressed objects inside a corrupted or
   truncated object stream cannot be recovered, encrypted files without a
@@ -915,6 +1044,7 @@ go run ./examples/complex /tmp/complex.pdf
 go run ./examples/form /tmp/interactive.pdf   # user password: reader
 go run ./examples/extract                     # generate PDF in memory and extract text
 go run ./examples/inspect                     # inspect, label and scrub an in-memory PDF
+go run ./examples/redact /tmp/redacted.pdf    # preview, redact, verify and inspect
 go run ./examples/catalog                     # preserve catalog structures across extraction
 go run ./examples/repair                      # repair a truncated PDF and print the report
 go run ./examples/sign /tmp/signed.pdf        # sign, verify and optionally write a PDF
@@ -929,8 +1059,9 @@ embedded attachment.
 `pdfgen/example_test.go` contains godoc examples (`ExampleNew`,
 `ExampleDocument_Table`, `ExampleDocument_Code128`, `ExampleWithEncryption`);
 `pdfedit/inspect_test.go` contains `ExampleDocument_Inspect` and
-`ExampleDocument_SetPageLabels`; `pdfsign/example_test.go` contains
-`ExampleSign`.
+`ExampleDocument_SetPageLabels`; `pdfedit/redact_test.go` contains
+`ExampleRedact`, `FuzzRedact` and `BenchmarkRedactMultiPage`;
+`pdfsign/example_test.go` contains `ExampleSign`.
 
 ## Development
 

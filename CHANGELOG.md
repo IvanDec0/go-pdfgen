@@ -8,6 +8,49 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Content-level verified PDF redaction via `pdfedit.Redact`,
+  `pdfedit.FindMatches` and `RedactOptions`/`RedactTarget`/`RedactReport`/
+  `RedactionVerification`/`RedactionMatch`/`RedactWarning`:
+  - Term/Regex targets over NFKC-normalized content-order page text (compact
+    pure-Go canonical/compatibility normalization tables) and region targets
+    in unrotated page user space (`Rect`, matching `ExtractText` quads), with
+    cross-operator multi-glyph matches and read-only match previews.
+  - True glyph removal by rewriting `Tj`/`TJ`/`'`/`"` with TJ kerning
+    compensation preserving surviving glyph positions; supports 2-byte Type0
+    codes, multi-rune mappings, spacing/scaling/rise, `Tm`/`cm` matrices,
+    invisible `Tr 3` text and whole-line removal; Type3/vertical/unsupported
+    CMaps/unmapped text intersecting targets fail closed with
+    `ErrRedactUnsupported`.
+  - Vector path tracking (CTM, `q`/`Q`, `re`/curves, stroke width + miter
+    expansion) neutralizing intersecting painted paths to `n`; clip-aware
+    shading neutralization; inline image refusal (or opt-in removal); full
+    image removal and partial pixel blanking for Flate/raw (Gray/RGB/CMYK/
+    Indexed, predictors, ImageMask, SMask) and DCT JPEG (stdlib `image/jpeg`,
+    default quality 85) with copy-on-write for shared resources and Form
+    XObjects; Form recursion with form matrices and bounded depth; unsupported
+    image codecs fail closed or can be conservatively removed.
+  - Privacy-complete sanitization by reusing `ScrubMetadata` (Info, XMP,
+    annotations, attachments, JS, AcroForm/XFA, thumbnails) plus structure
+    tree drop and outline title filtering, full rewrite and unreachable object
+    pruning (never incremental), sentinel raw-byte verification.
+  - Optional content policy: hidden OCGs refused by default
+    (`ErrRedactOptionalContent`) or stripped with
+    `OptionalContentStripHidden` (visible groups preserved, unknown visibility
+    fails closed); hidden OCG XObjects handled consistently.
+  - Mandatory fail-closed post-serialization verification: reopens output,
+    checks normalized extracted text and decoded content strings, region
+    glyph/path/shading/image geometry and blanked pixels, sanitization and raw
+    sentinels, page count and non-targeted page text/glyph geometry; returns
+    nil bytes on any failure (`ErrRedactVerification`). Encrypted input is
+    always refused (`ErrRedactEncrypted`); configurable pages/targets/glyphs/
+    tokens/content bytes/form depth/image pixels/image bytes limits
+    (`ErrRedactLimit`); invalid targets (`ErrRedactInvalidTarget`).
+  - Tests for term/TJ/quotes/Type0/rotated/invisible text, paths/strokes/
+    shading, images (full/partial/shared/DCT/SMask/predictor/unsupported),
+    forms (matrix/shared copy-on-write), sanitization sentinels, outline
+    filtering, OCG policies, fail-closed structures, limits and NFKC; public
+    `ExampleRedact`, `FuzzRedact`, `BenchmarkRedactMultiPage`, and runnable
+    `examples/redact`.
 - New `pdfsign` package for PAdES B-B detached CMS signing and verification
   using only the standard library (`crypto/*`, `encoding/asn1`). `Sign`
   rewrites an input PDF with `/SigFlags 3`, an `/FT /Sig` field (with an
