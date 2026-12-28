@@ -49,12 +49,16 @@ func hexValue(c byte) byte {
 	return 0
 }
 
+const maxParseDepth = 256
+
 // parser is a cursor over a PDF byte slice. It is single-use and not safe for
 // concurrent access.
 type parser struct {
-	data         []byte
-	pos          int
-	lengthLookup func(Ref) (int, bool)
+	data           []byte
+	pos            int
+	depth          int
+	lengthLookup   func(Ref) (int, bool)
+	streamRepaired bool
 }
 
 func newParser(data []byte, pos int) *parser {
@@ -101,6 +105,11 @@ func (p *parser) consumeKeyword(keyword string) bool {
 
 // parseObject parses one direct PDF object.
 func (p *parser) parseObject() (Object, error) {
+	if p.depth >= maxParseDepth {
+		return nil, fmt.Errorf("%w: nesting too deep", ErrSyntax)
+	}
+	p.depth++
+	defer func() { p.depth-- }()
 	p.skipSpace()
 	if p.eof() {
 		return nil, ErrTruncated
@@ -413,7 +422,7 @@ func (p *parser) readStream(dict Dict) (Object, error) {
 	}
 	start := p.pos
 	end := -1
-	if length, ok := p.streamLength(dict); ok && length >= 0 && start+length <= len(p.data) {
+	if length, ok := p.streamLength(dict); ok && length >= 0 && length <= len(p.data)-start {
 		probe := start + length
 		q := probe
 		if q < len(p.data) && p.data[q] == '\r' {
@@ -430,7 +439,7 @@ func (p *parser) readStream(dict Dict) (Object, error) {
 		}
 	}
 	if end < 0 {
-		idx := bytes.Index(p.data[start:], []byte("endstream"))
+		idx := findEndstream(p.data[start:])
 		if idx < 0 {
 			return nil, fmt.Errorf("%w: missing endstream", ErrTruncated)
 		}
@@ -444,9 +453,42 @@ func (p *parser) readStream(dict Dict) (Object, error) {
 			end--
 		}
 		p.pos = start + idx + len("endstream")
+		if _, hasLength := dict.Get("Length"); hasLength {
+			p.streamRepaired = true
+		}
 	}
 	data := append([]byte(nil), p.data[start:end]...)
 	return &Stream{Dict: dict, Data: data}, nil
+}
+
+// findEndstream locates the terminator of a stream when the declared /Length
+// is absent or wrong. It prefers an occurrence followed by optional whitespace
+// and the endobj keyword, then falls back to the first token-bounded match.
+func findEndstream(data []byte) int {
+	first := -1
+	offset := 0
+	for offset < len(data) {
+		idx := bytes.Index(data[offset:], []byte("endstream"))
+		if idx < 0 {
+			break
+		}
+		abs := offset + idx
+		after := abs + len("endstream")
+		if after >= len(data) || isWhitespace(data[after]) || isDelimiter(data[after]) {
+			if first < 0 {
+				first = abs
+			}
+			q := after
+			for q < len(data) && isWhitespace(data[q]) {
+				q++
+			}
+			if bytes.HasPrefix(data[q:], []byte("endobj")) {
+				return abs
+			}
+		}
+		offset = abs + 1
+	}
+	return first
 }
 
 func (p *parser) streamLength(dict Dict) (int, bool) {

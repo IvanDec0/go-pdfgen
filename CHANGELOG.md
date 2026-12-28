@@ -90,6 +90,23 @@ project adheres to [Semantic Versioning](https://semver.org/).
   - Cross-document object import now pre-maps page references, uses sorted
     dictionary traversal and prunes unreachable objects, keeping output bytes
     deterministic and avoiding cross-document reference collisions.
+- Repair hardening for `WithRepair(true)`: bounded linear recovery from
+  truncated files (mid-object, missing trailer/startxref/EOF), bad startxref
+  values, missing/corrupt classic xref tables or xref streams, recovered
+  object streams (including compressed catalog/page objects), incorrect
+  stream `/Length` values located via `endstream`, and broken page-tree links
+  (missing page nodes and missing page `/Contents` are pruned, tree counts
+  recomputed). Structured `RepairReport` with `ObjectsRecovered`,
+  `ObjectsSkipped`, `CompressedObjects`, `StreamLengthsFixed`,
+  `PagesRecovered`, bounded `RepairWarning`s and `RepairWarningCode` values is
+  exposed through `Document.RepairReport()`/`File.RepairReport()`. Zero
+  recoverable pages return the typed `ErrRepairNoPages`; damaged encrypted
+  files require a recoverable trailer `/ID` and otherwise return
+  `ErrRepairEncrypted`, with normal `ErrEncrypted`/`ErrWrongPassword`
+  semantics preserved. Recovery is bounded in scan bytes, object/page counts,
+  object numbers, decoded object-stream bytes and parser/page-tree recursion
+  depth, and the parser now enforces a nesting depth limit. Added seeded
+  `FuzzRepair` target and `examples/catalog`/`examples/repair`.
 - Public page operations now prune unreachable objects after remove/reorder
   and cross-document operations, and `Validate` counts nested page-tree leaves
   correctly.

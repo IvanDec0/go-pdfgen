@@ -550,7 +550,8 @@ annotations and flattening, AcroForm listing/filling/locking/flattening,
 bookmarks, attachments, metadata/XMP, image extraction, positioned text
 extraction, document inspection, metadata scrubbing, page labels, validation,
 optimization and RC4/AES encryption and decryption. Passwords are supplied
-with `pdfedit.WithPassword`. Page
+with `pdfedit.WithPassword`; damaged files can be recovered with
+`pdfedit.WithRepair(true)` and inspected with `Document.RepairReport()`. Page
 operations preserve and remap the supported catalog structures and expose
 what was kept, renamed or dropped through `OperationReport`.
 
@@ -720,6 +721,49 @@ available from the returned document's `OperationReport()` method and through
 the additive `ExtractPagesWithReport`, `NUpWithReport`, `MergeWithReport`,
 `MergeWithRangesWithReport` and `MergeFilesWithReport` APIs.
 
+### Repairing damaged PDFs
+
+```go
+doc, err := pdfedit.Open(damaged, pdfedit.WithRepair(true))
+if err != nil {
+	log.Fatal(err) // e.g. errors.Is(err, pdfedit.ErrRepairNoPages)
+}
+report := doc.RepairReport()
+fmt.Printf("repaired=%t pages=%d objects=%d skipped=%d compressed=%d\n",
+	report.Repaired, report.PagesRecovered, report.ObjectsRecovered,
+	report.ObjectsSkipped, report.CompressedObjects)
+for _, warning := range report.Warnings {
+	fmt.Printf("%s: %s\n", warning.Code, warning.Message)
+}
+```
+
+`WithRepair(true)` performs bounded recovery from truncated files (missing
+`%%EOF`, trailer or `startxref`, or a cut mid-object), broken/wrong `startxref`
+values, missing or corrupt classic xref tables, missing/corrupt xref streams,
+recoverable object streams (compressed catalog/pages are expanded from a
+recovered `/ObjStm`), incorrect stream `/Length` values (located via
+`endstream`) and broken page-tree references (missing page nodes are pruned
+and the tree count is recomputed; missing page `/Contents` references are
+removed). A clean file opened with `WithRepair(true)` validates its
+cross-reference/catalog and reports `Repaired=false`; if an apparently valid
+table is unusable it falls back to linear recovery and records why. The
+recovery report exposes counts and deterministic warnings (capped at 64) with
+codes `startxref`, `xref`, `trailer`, `catalog`, `page-tree`, `stream-length`,
+`skipped-objects` and `scan-limit`. If recovery yields zero pages the typed
+`pdfedit.ErrRepairNoPages` error is returned instead of an empty document.
+Recovery is bounded by a 64 MiB scan window, 50,000 objects, 50,000 pages,
+100,000 maximum object number, 16 MiB decoded object-stream size and parser /
+page-tree recursion depths, so malformed input cannot loop or recurse
+unboundedly.
+
+Encrypted documents can be repaired when the trailer `/ID` (or an xref stream
+carrying it) and `/Encrypt` dictionary are recoverable: open with
+`WithPassword` as usual, and missing/wrong passwords return `ErrEncrypted` /
+`ErrWrongPassword`. If a damaged encrypted PDF lost its trailer ID, repair
+refuses the file with `pdfedit.ErrRepairEncrypted` because the key cannot be
+derived. Repaired documents serialize to a clean classic-xref PDF that reopens
+without repair and validates.
+
 ## Compatibility and known limits
 
 - **Pure Go, stdlib only**: no CGo and no external dependencies.
@@ -730,8 +774,8 @@ the additive `ExtractPagesWithReport`, `NUpWithReport`, `MergeWithReport`,
   edits existing PDFs without external binaries or CGo. Encrypted PDFs using
   standard security handlers (RC4-40/128, AES-128 and AES-256) are supported.
 - **PDF syntax coverage**: classic xref tables, xref streams, object streams,
-  incremental updates, common stream filters and a repair fallback for damaged
-  cross-reference data. Editing rewrites documents with a classic xref table.
+  incremental updates, common stream filters and bounded repair recovery for
+  damaged files. Editing rewrites documents with a classic xref table.
 - **Catalog preservation limits**: merged/edited documents keep one catalog;
   structure trees are preserved only for safe identity page mappings; XFA and
   n-up form fields are dropped with warnings; merge keeps the first document's
@@ -775,6 +819,11 @@ the additive `ExtractPagesWithReport`, `NUpWithReport`, `MergeWithReport`,
   content, outlines, structure tree text, or metadata embedded inside image
   pixels. Page labels are preserved across scrub and remapped by page
   operations.
+- **Repair limits**: recovery scans plain indirect objects and object streams
+  whose stream object is recoverable; compressed objects inside a corrupted or
+  truncated object stream cannot be recovered, encrypted files without a
+  recoverable trailer ID are refused, and page content streams that were
+  physically truncated are dropped rather than reconstructed.
 
 ## Examples
 
@@ -788,6 +837,7 @@ go run ./examples/form /tmp/interactive.pdf   # user password: reader
 go run ./examples/extract                     # generate PDF in memory and extract text
 go run ./examples/inspect                     # inspect, label and scrub an in-memory PDF
 go run ./examples/catalog                     # preserve catalog structures across extraction
+go run ./examples/repair                      # repair a truncated PDF and print the report
 ```
 
 `examples/complex` generates a rich four-page document with gradients,

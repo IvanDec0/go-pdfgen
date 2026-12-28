@@ -5,15 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 )
 
 // OpenOptions configures reading a PDF.
 type OpenOptions struct {
 	Password string
-	// Repair enables a linear object scan when the cross-reference data is
-	// missing or corrupt.
+	// Repair enables bounded recovery from damaged cross-reference data,
+	// truncated files, wrong stream lengths and missing trailer fields. The
+	// recovery outcome is available from File.RepairReport.
 	Repair bool
 }
 
@@ -54,7 +54,10 @@ type File struct {
 	encrypted      bool
 	encryptOptions *EncryptOptions
 
-	repaired bool
+	repaired     bool
+	repairMode   bool
+	repairReport RepairReport
+	streamFixed  map[int]bool
 }
 
 // Version returns the PDF header version (for example "1.7").
@@ -93,13 +96,14 @@ func Open(data []byte, opts OpenOptions) (*File, error) {
 		return nil, errors.New("pdfcore: empty input")
 	}
 	f := &File{
-		data:    data,
-		xref:    make(map[int]xrefEntry),
-		gens:    make(map[int]int),
-		objects: make(map[int]Object),
-		loaded:  make(map[int]bool),
-		loading: make(map[int]bool),
-		trailer: make(Dict),
+		data:       data,
+		xref:       make(map[int]xrefEntry),
+		gens:       make(map[int]int),
+		objects:    make(map[int]Object),
+		loaded:     make(map[int]bool),
+		loading:    make(map[int]bool),
+		trailer:    make(Dict),
+		repairMode: opts.Repair,
 	}
 	version, err := readHeaderVersion(data)
 	if err != nil {
@@ -107,34 +111,62 @@ func Open(data []byte, opts OpenOptions) (*File, error) {
 	}
 	f.version = version
 
+	repaired := false
 	start, err := findStartXref(data)
 	if err != nil {
 		if !opts.Repair {
 			return nil, err
 		}
-		if rerr := f.repair(); rerr != nil {
-			return nil, rerr
-		}
+		f.addRepairWarning(RepairWarningStartXRef, err.Error())
+		repaired = true
 	} else if err := f.loadXrefChain(start); err != nil {
 		if !opts.Repair {
 			return nil, err
 		}
-		f.xref = make(map[int]xrefEntry)
-		f.trailer = make(Dict)
-		if rerr := f.repair(); rerr != nil {
-			return nil, rerr
-		}
-	}
-	if _, ok := f.trailer["Root"]; !ok {
+		f.addRepairWarning(RepairWarningXRef, err.Error())
+		repaired = true
+	} else if _, ok := f.trailer["Root"]; !ok {
 		if !opts.Repair {
 			return nil, errors.New("pdfcore: trailer is missing Root")
 		}
-		if rerr := f.repair(); rerr != nil {
-			return nil, rerr
+		f.addRepairWarning(RepairWarningTrailer, "trailer is missing Root")
+		repaired = true
+	}
+
+	if repaired {
+		if err := f.repair(); err != nil {
+			return nil, err
 		}
+		if err := f.checkRepairEncryptionRequirement(); err != nil {
+			return nil, err
+		}
+		if err := f.initEncryption(opts.Password); err != nil {
+			return nil, err
+		}
+		if err := f.finishRepair(); err != nil {
+			return nil, err
+		}
+		return f, nil
 	}
 	if err := f.initEncryption(opts.Password); err != nil {
 		return nil, err
+	}
+	if opts.Repair {
+		if err := f.verifyRepairable(); err != nil {
+			f.addRepairWarning(RepairWarningXRef, "cross-reference or catalog unusable: "+err.Error())
+			if rerr := f.repair(); rerr != nil {
+				return nil, rerr
+			}
+			if err := f.checkRepairEncryptionRequirement(); err != nil {
+				return nil, err
+			}
+			if err := f.initEncryption(opts.Password); err != nil {
+				return nil, err
+			}
+			if err := f.finishRepair(); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return f, nil
 }
@@ -210,7 +242,12 @@ func (f *File) loadXrefChain(start int) error {
 	offset := start
 	seen := make(map[int]bool)
 	newest := true
+	sections := 0
 	for offset >= 0 && offset < len(f.data) {
+		sections++
+		if sections > 1024 {
+			return errors.New("pdfcore: too many xref sections")
+		}
 		if seen[offset] {
 			return errors.New("pdfcore: circular xref chain")
 		}
@@ -618,6 +655,9 @@ func (f *File) GetObject(num int) (Object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pdfcore: object %d: %w", num, err)
 	}
+	if f.repairMode && p.streamRepaired {
+		f.noteStreamLengthFix(num)
+	}
 	if f.crypt != nil && !(f.encryptRef != nil && f.encryptRef.Num == num) && !f.isExcludedFromEncryption(obj) {
 		obj = f.decryptObject(obj, num, entry.gen)
 	}
@@ -697,6 +737,9 @@ func (f *File) loadObjectStream(objStm int) error {
 	}
 	n, _ := stream.Dict.IntValue("N")
 	first, _ := stream.Dict.IntValue("First")
+	if n < 0 || n > 1_000_000 || first < 0 || first > int64(len(data)) {
+		return errors.New("pdfcore: invalid object stream header")
+	}
 	header := newParser(data, 0)
 	type item struct {
 		num    int
@@ -884,119 +927,6 @@ func (f *File) ObjectNumbers() []int {
 	}
 	sort.Ints(out)
 	return out
-}
-
-// repair performs a linear scan for indirect objects and reconstructs a usable
-// cross-reference table and trailer. It is intentionally forgiving.
-func (f *File) repair() error {
-	if f.repaired {
-		return errors.New("pdfcore: repair failed")
-	}
-	f.repaired = true
-	f.xref = make(map[int]xrefEntry)
-	objects := make(map[int]Object)
-	gens := make(map[int]int)
-	maxObj := 0
-	// Scan for "N G obj" at token boundaries.
-	for i := 0; i+3 < len(f.data); i++ {
-		if f.data[i] != 'o' || f.data[i+1] != 'b' || f.data[i+2] != 'j' {
-			continue
-		}
-		if i > 0 && !isWhitespace(f.data[i-1]) && !isDelimiter(f.data[i-1]) {
-			continue
-		}
-		if i+3 < len(f.data) && !isWhitespace(f.data[i+3]) && !isDelimiter(f.data[i+3]) {
-			continue
-		}
-		// Walk backwards to find "num gen".
-		j := i - 1
-		for j >= 0 && isWhitespace(f.data[j]) {
-			j--
-		}
-		genEnd := j + 1
-		for j >= 0 && isDigit(f.data[j]) {
-			j--
-		}
-		if j == genEnd-1 {
-			continue
-		}
-		genStart := j + 1
-		for j >= 0 && isWhitespace(f.data[j]) {
-			j--
-		}
-		numEnd := j + 1
-		for j >= 0 && isDigit(f.data[j]) {
-			j--
-		}
-		if j == numEnd-1 {
-			continue
-		}
-		numStart := j + 1
-		num, err1 := strconv.Atoi(string(f.data[numStart:numEnd]))
-		gen, err2 := strconv.Atoi(string(f.data[genStart:genEnd]))
-		if err1 != nil || err2 != nil {
-			continue
-		}
-		p := newParser(f.data, numStart)
-		parsedNum, parsedGen, obj, err := p.parseIndirect()
-		if err != nil || parsedNum != num || parsedGen != gen {
-			continue
-		}
-		f.xref[num] = xrefEntry{kind: entryInUse, offset: int64(numStart), gen: parsedGen}
-		objects[num] = obj
-		gens[num] = parsedGen
-		if num > maxObj {
-			maxObj = num
-		}
-	}
-	if len(f.xref) == 0 {
-		return errors.New("pdfcore: repair found no objects")
-	}
-	f.objects = objects
-	f.loaded = make(map[int]bool)
-	for num := range objects {
-		f.loaded[num] = true
-	}
-	f.gens = gens
-	f.maxObj = maxObj
-	// Find the last trailer dictionary.
-	trailer := Dict{}
-	if idx := bytes.LastIndex(f.data, []byte("trailer")); idx >= 0 {
-		p := newParser(f.data, idx+len("trailer"))
-		if obj, err := p.parseObject(); err == nil {
-			if d, ok := obj.(Dict); ok {
-				trailer = d
-			}
-		}
-	}
-	if _, ok := trailer["Root"]; !ok {
-		for num, obj := range objects {
-			dict, ok := obj.(Dict)
-			if !ok {
-				continue
-			}
-			if t, _ := dict.NameValue("Type"); t == "Catalog" {
-				trailer["Root"] = Ref{Num: num}
-				break
-			}
-			if stream, ok := obj.(*Stream); ok {
-				if t, _ := stream.Dict.NameValue("Type"); t == "XRef" {
-					for key, value := range stream.Dict {
-						if key == "Root" || key == "Info" || key == "Encrypt" || key == "ID" {
-							if _, exists := trailer[key]; !exists {
-								trailer[key] = value
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	if _, ok := trailer["Root"]; !ok {
-		return errors.New("pdfcore: repair could not find a catalog")
-	}
-	f.trailer = trailer
-	return nil
 }
 
 // isObjectStream reports whether obj is an object stream.

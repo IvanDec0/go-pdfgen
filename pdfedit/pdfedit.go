@@ -1,8 +1,8 @@
 // Package pdfedit reads and edits existing PDF documents: page operations,
 // merge and split, imposition, stamps, annotations, bookmarks, attachments,
 // metadata, forms, encryption, image extraction, positioned text extraction,
-// document inspection, metadata scrubbing, page labels and catalog
-// preservation reports.
+// document inspection, metadata scrubbing, page labels, catalog preservation
+// reports and bounded repair of damaged files.
 //
 // It shares the pure-Go PDF syntax layer with package pdfgen and adds no
 // external dependencies.
@@ -177,6 +177,26 @@ type OperationWarning = pdfdoc.OperationWarning
 // preserved or dropped and any structured warnings.
 type OperationReport = pdfdoc.OperationReport
 
+// RepairWarningCode identifies the category of a repair warning.
+type RepairWarningCode = pdfdoc.RepairWarningCode
+
+// Repair warning codes.
+const (
+	RepairWarningStartXRef      = pdfdoc.RepairWarningStartXRef
+	RepairWarningXRef           = pdfdoc.RepairWarningXRef
+	RepairWarningTrailer        = pdfdoc.RepairWarningTrailer
+	RepairWarningCatalog        = pdfdoc.RepairWarningCatalog
+	RepairWarningPageTree       = pdfdoc.RepairWarningPageTree
+	RepairWarningStreamLength   = pdfdoc.RepairWarningStreamLength
+	RepairWarningSkippedObjects = pdfdoc.RepairWarningSkippedObjects
+	RepairWarningScanLimit      = pdfdoc.RepairWarningScanLimit
+)
+
+// RepairWarning is a recoverable problem encountered while repairing a PDF.
+type RepairWarning = pdfdoc.RepairWarning
+
+// RepairReport summarizes what WithRepair recovered from a damaged PDF.
+type RepairReport = pdfdoc.RepairReport
 
 // Bookmark is an outline entry.
 type Bookmark = pdfdoc.Bookmark
@@ -260,6 +280,8 @@ var (
 	ErrTextLimit           = pdfdoc.ErrTextLimit
 	ErrInvalidPageLabel    = pdfdoc.ErrInvalidPageLabel
 	ErrScrubIncomplete     = pdfdoc.ErrScrubIncomplete
+	ErrRepairNoPages       = pdfdoc.ErrRepairNoPages
+	ErrRepairEncrypted     = pdfdoc.ErrRepairEncrypted
 )
 
 // ParseXMP parses an XMP metadata packet into its common fields and PDF/A
@@ -284,7 +306,11 @@ func WithPassword(password string) Option {
 	return func(o *Options) { o.Password = password }
 }
 
-// WithRepair enables linear object scanning for damaged cross-reference data.
+// WithRepair enables bounded recovery from damaged PDFs: truncated files,
+// broken or missing startxref/xref tables, corrupt xref or object streams,
+// incorrect stream /Length values and missing trailers. Recovery counts and
+// warnings are exposed by Document.RepairReport; repaired documents with zero
+// recoverable pages return ErrRepairNoPages.
 func WithRepair(repair bool) Option {
 	return func(o *Options) { o.Repair = repair }
 }
