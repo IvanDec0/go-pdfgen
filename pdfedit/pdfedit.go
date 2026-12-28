@@ -1,7 +1,8 @@
 // Package pdfedit reads and edits existing PDF documents: page operations,
 // merge and split, imposition, stamps, annotations, bookmarks, attachments,
 // metadata, forms, encryption, image extraction, positioned text extraction,
-// document inspection, metadata scrubbing and page labels.
+// document inspection, metadata scrubbing, page labels and catalog
+// preservation reports.
 //
 // It shares the pure-Go PDF syntax layer with package pdfgen and adds no
 // external dependencies.
@@ -149,6 +150,33 @@ type ScrubOptions = pdfdoc.ScrubOptions
 
 // ScrubReport summarizes what ScrubMetadata removed.
 type ScrubReport = pdfdoc.ScrubReport
+
+// OperationWarningCode identifies the catalog structure affected by a page
+// operation warning.
+type OperationWarningCode = pdfdoc.OperationWarningCode
+
+// Page operation warning codes.
+const (
+	OperationWarningOutlines      = pdfdoc.OperationWarningOutlines
+	OperationWarningDestinations  = pdfdoc.OperationWarningDestinations
+	OperationWarningAttachments   = pdfdoc.OperationWarningAttachments
+	OperationWarningForms         = pdfdoc.OperationWarningForms
+	OperationWarningOutputIntents = pdfdoc.OperationWarningOutputIntents
+	OperationWarningPageLabels    = pdfdoc.OperationWarningPageLabels
+	OperationWarningStructure     = pdfdoc.OperationWarningStructure
+	OperationWarningNames         = pdfdoc.OperationWarningNames
+	OperationWarningActions       = pdfdoc.OperationWarningActions
+	OperationWarningAnnotations   = pdfdoc.OperationWarningAnnotations
+)
+
+// OperationWarning describes a recoverable problem while carrying catalog
+// structures across a page operation.
+type OperationWarning = pdfdoc.OperationWarning
+
+// OperationReport describes what catalog structures a page operation
+// preserved or dropped and any structured warnings.
+type OperationReport = pdfdoc.OperationReport
+
 
 // Bookmark is an outline entry.
 type Bookmark = pdfdoc.Bookmark
@@ -301,22 +329,41 @@ func New() *Document { return pdfdoc.New() }
 // Merge combines documents in order into a new document.
 func Merge(docs []*Document) (*Document, error) { return pdfdoc.Merge(docs) }
 
+// MergeWithReport behaves like Merge and also returns the structured operation
+// report describing preserved and dropped catalog structures.
+func MergeWithReport(docs []*Document) (*Document, OperationReport, error) {
+	return pdfdoc.MergeWithReport(docs)
+}
+
 // MergeWithRanges merges documents using one page selection per input.
 func MergeWithRanges(docs []*Document, ranges []string) (*Document, error) {
 	return pdfdoc.MergeWithRanges(docs, ranges)
 }
 
+// MergeWithRangesWithReport behaves like MergeWithRanges and also returns the
+// structured operation report.
+func MergeWithRangesWithReport(docs []*Document, ranges []string) (*Document, OperationReport, error) {
+	return pdfdoc.MergeWithRangesWithReport(docs, ranges)
+}
+
 // MergeFiles opens and merges PDF files. The first file's metadata is kept.
 func MergeFiles(paths []string, opts ...Option) (*Document, error) {
+	doc, _, err := MergeFilesWithReport(paths, opts...)
+	return doc, err
+}
+
+// MergeFilesWithReport opens and merges PDF files and returns the operation
+// report.
+func MergeFilesWithReport(paths []string, opts ...Option) (*Document, OperationReport, error) {
 	docs := make([]*Document, 0, len(paths))
 	for _, path := range paths {
 		doc, err := OpenFile(path, opts...)
 		if err != nil {
-			return nil, err
+			return nil, OperationReport{}, err
 		}
 		docs = append(docs, doc)
 	}
-	return pdfdoc.Merge(docs)
+	return pdfdoc.MergeWithReport(docs)
 }
 
 // ParsePageSelection resolves a page selection expression.

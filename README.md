@@ -12,7 +12,8 @@ optionally encrypt the result, and write the PDF to bytes, a writer or a file.
 The `pdfedit` package opens existing PDFs and edits them: page operations,
 merge/split, n-up/booklets, stamps and watermarks, annotations, forms,
 bookmarks, attachments, metadata/XMP, encryption, image extraction, positioned
-text extraction, document inspection, metadata scrubbing and page labels.
+text extraction, document inspection, metadata scrubbing, page labels, catalog
+preservation reports and bounded repair of damaged files.
 
 ## Install
 
@@ -549,8 +550,9 @@ annotations and flattening, AcroForm listing/filling/locking/flattening,
 bookmarks, attachments, metadata/XMP, image extraction, positioned text
 extraction, document inspection, metadata scrubbing, page labels, validation,
 optimization and RC4/AES encryption and decryption. Passwords are supplied
-with `pdfedit.WithPassword`; damaged cross-reference data can be recovered
-with `pdfedit.WithRepair(true)`.
+with `pdfedit.WithPassword`. Page
+operations preserve and remap the supported catalog structures and expose
+what was kept, renamed or dropped through `OperationReport`.
 
 ### Positioned text extraction
 
@@ -661,20 +663,82 @@ index; ranges must be sorted, strictly increasing and within the page count.
 Numbering styles are `D`, `R`, `r`, `A` and `a`, with optional `Prefix` and
 one-based `StartNumber` (zero defaults to 1). An empty style renders the
 prefix only; an empty slice clears the labels. Invalid trees or ranges return
-`pdfedit.ErrInvalidPageLabel`. Page operations do not yet rewrite PageLabels
-for changed page sets.
+`pdfedit.ErrInvalidPageLabel`. Page operations remap PageLabels to the new
+page order and count, splitting ranges when needed; malformed source label
+trees are dropped with a report warning.
+
+### Catalog preservation across page operations
+
+`ExtractPages`, `Merge`, `MergeWithRanges`, `NUp`, `RemovePages`,
+`ReorderPages` and `Split`-style page extraction preserve and remap the
+supported document catalog structures instead of silently dropping them:
+
+- **Outlines/bookmarks** keep titles, nesting, style entries (`/C`, `/F`),
+  open/closed state and counts. Explicit destinations and named destinations
+  are remapped to the new page references; bookmarks whose target page is
+  removed are dropped (their surviving children are promoted one level), while
+  bookmarks with no target or actionable external destinations are retained.
+  Merge appends each document's top-level outlines with page offsets.
+- **Names and attachments** preserve `/EmbeddedFiles` (all payloads, streams,
+  descriptions and MIME types), `/Dests` and catalog `/Dests`, `/JavaScript`
+  and arbitrary name trees. Merge combines them deterministically: colliding
+  attachment names are renamed like `file (2).ext` (with `/F` and `/UF`
+  updated), and colliding destination, JavaScript and other name-tree keys
+  get a `_2`, `_3`, ... suffix. Document links and outline destinations that
+  referenced a renamed destination follow the rename. Source JavaScript is
+  preserved unless scrubbed separately with `ScrubMetadata`.
+- **AcroForm** keeps fields whose widget pages survive, prunes widgets on
+  removed pages and recalculates `/CO`. Merge combines forms, renames
+  duplicate field names (`field_2`, ...), filters `/CO` to live fields and
+  merges `/DR` first-wins, keeping the first document's attributes for
+  conflicting `/DA`, `/Q`, etc. XFA payloads (`/XFA`) cannot be safely remapped
+  and are dropped with a warning. N-up drops AcroForm with a warning because
+  widget geometry cannot be mapped onto imposed sheets.
+- **OutputIntents** are copied for single-document operations and N-up. In a
+  merge the first non-empty set is kept; identical later sets are deduplicated
+  silently and differing sets are dropped with a warning.
+- **PageLabels** are remapped for extracted ranges, merges with offsets,
+  reorder/remove and n-up (each n-up sheet takes the label of the first source
+  page drawn on it).
+- **StructTreeRoot / MarkInfo** are preserved only when the page mapping is a
+  safe identity remap (such as extracting every page in order or rotate/crop).
+  Extraction of a subset, reordered pages, removal, n-up and merge drop the
+  structure tree and `MarkInfo` with a report warning instead of leaving
+  dangling page/MCID references.
+- **Catalog actions** (`OpenAction`, `/AA`) keep the first document's entries
+  in a merge; later documents' document-level actions are dropped with a
+  warning. GoTo destinations are remapped and dead actions are removed.
+
+Merge and extract clone indirect object graphs across documents with
+deterministic object order, remap kept page references before importing
+annotations/forms/outlines, map dropped pages to a pruned placeholder so no
+cross-document references leak, and prune unreachable objects from the result.
+`OperationReport` lists sorted unique `Preserved`/`Dropped` structure names and
+bounded `Warnings` (`OperationWarning` with codes such as `outlines`,
+`forms`, `attachments`, `structure`, `page-labels`, `actions`). The report is
+available from the returned document's `OperationReport()` method and through
+the additive `ExtractPagesWithReport`, `NUpWithReport`, `MergeWithReport`,
+`MergeWithRangesWithReport` and `MergeFilesWithReport` APIs.
 
 ## Compatibility and known limits
 
 - **Pure Go, stdlib only**: no CGo and no external dependencies.
-- **PDF 1.7, classic xref**: classic cross-reference table, no object streams
-  or linearization.
+- **PDF 1.7, classic xref output**: generated and edited files use classic
+  cross-reference tables; reading supports xref streams, object streams and
+  incremental updates. Linearization is not implemented.
 - **Generation and editing**: `pdfgen` writes new PDFs; `pdfedit` reads and
   edits existing PDFs without external binaries or CGo. Encrypted PDFs using
   standard security handlers (RC4-40/128, AES-128 and AES-256) are supported.
 - **PDF syntax coverage**: classic xref tables, xref streams, object streams,
   incremental updates, common stream filters and a repair fallback for damaged
   cross-reference data. Editing rewrites documents with a classic xref table.
+- **Catalog preservation limits**: merged/edited documents keep one catalog;
+  structure trees are preserved only for safe identity page mappings; XFA and
+  n-up form fields are dropped with warnings; merge keeps the first document's
+  metadata, document-level actions, AcroForm attributes and OutputIntents when
+  later documents conflict; integer-page link destinations in annotations are
+  not offset across merged documents (named and page-reference destinations
+  are remapped).
 - **Text extraction**: content-order glyph extraction with approximate
   geometry for horizontal text; no reflow, line-breaking or page `/Rotate`
   transform is applied. Type3 fonts, vertical writing and non-Identity CMaps
@@ -684,8 +748,8 @@ for changed page sets.
   embedded TrueType supports BMP UTF-8 with Identity-H subsetting. Complex
   shaping (Arabic/Indic ligatures), OpenType CFF outlines and variable fonts
   are not implemented.
-- **Encryption**: Standard Security Handler revisions 3/4 with RC4-128 and
-  AES-128 only. AES-256 (V5/R6), public-key encryption and digital signatures
+- **Encryption**: Standard Security Handler revisions 2-6 with RC4-40,
+  RC4-128, AES-128 and AES-256; public-key encryption and digital signatures
   are not implemented. Passwords use PDFDocEncoding-like single-byte
   conversion (Latin-1) with UTF-8 fallback for other runes.
 - **Forms**: fields are created with initial values and appearance streams;
@@ -709,8 +773,8 @@ for changed page sets.
   Scrub removes reachable metadata, scripts, annotations, attachments, form
   fields, thumbnails and unreachable objects; it does not redact visible page
   content, outlines, structure tree text, or metadata embedded inside image
-  pixels. Page labels are preserved across scrub but not remapped by page
-  operations yet.
+  pixels. Page labels are preserved across scrub and remapped by page
+  operations.
 
 ## Examples
 
@@ -723,6 +787,7 @@ go run ./examples/complex /tmp/complex.pdf
 go run ./examples/form /tmp/interactive.pdf   # user password: reader
 go run ./examples/extract                     # generate PDF in memory and extract text
 go run ./examples/inspect                     # inspect, label and scrub an in-memory PDF
+go run ./examples/catalog                     # preserve catalog structures across extraction
 ```
 
 `examples/complex` generates a rich four-page document with gradients,

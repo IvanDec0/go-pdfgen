@@ -56,19 +56,27 @@ func NUpPaperDimensions(paper, orientation string) (float64, float64, bool) {
 // NUp imposes the document pages onto larger sheets and returns a new
 // document.
 func (d *Document) NUp(opts NUpOptions) (*Document, error) {
+	doc, _, err := d.NUpWithReport(opts)
+	return doc, err
+}
+
+// NUpWithReport behaves like NUp and also returns the structured operation
+// report. Interactive form fields are dropped with a warning because widget
+// geometry cannot be safely remapped onto imposed sheets.
+func (d *Document) NUpWithReport(opts NUpOptions) (*Document, OperationReport, error) {
 	if opts.PerSheet == 0 {
 		opts.PerSheet = 2
 	}
 	switch opts.PerSheet {
 	case 2, 4, 6, 8, 9, 16:
 	default:
-		return nil, fmt.Errorf("pdfdoc: unsupported per-sheet value %d", opts.PerSheet)
+		return nil, OperationReport{}, fmt.Errorf("pdfdoc: unsupported per-sheet value %d", opts.PerSheet)
 	}
 	if opts.Booklet {
 		switch opts.PerSheet {
 		case 2, 4, 6, 8:
 		default:
-			return nil, fmt.Errorf("pdfdoc: unsupported booklet per-sheet value %d", opts.PerSheet)
+			return nil, OperationReport{}, fmt.Errorf("pdfdoc: unsupported booklet per-sheet value %d", opts.PerSheet)
 		}
 	}
 	paper := strings.ToUpper(strings.TrimSpace(opts.Paper))
@@ -77,7 +85,7 @@ func (d *Document) NUp(opts NUpOptions) (*Document, error) {
 	}
 	width, height, ok := NUpPaperDimensions(paper, opts.Orientation)
 	if !ok {
-		return nil, fmt.Errorf("pdfdoc: unsupported paper %q", opts.Paper)
+		return nil, OperationReport{}, fmt.Errorf("pdfdoc: unsupported paper %q", opts.Paper)
 	}
 	if opts.Margin < 0 {
 		opts.Margin = 0
@@ -90,6 +98,8 @@ func (d *Document) NUp(opts NUpOptions) (*Document, error) {
 	}
 	cols, rows := chooseGrid(opts.PerSheet, width, height)
 	out := New()
+	op := newOperationCarry(out, "nup")
+	op.setDocsCount(1)
 	im := newImporter(out.file, d.file)
 	formCache := make(map[int]pdfcore.Ref)
 	formSize := make(map[int][2]float64)
@@ -104,17 +114,22 @@ func (d *Document) NUp(opts NUpOptions) (*Document, error) {
 		}
 	}
 
+	sourceToOutputNum := make(map[int]int)
+	sourceToOutputRef := make(map[int]pdfcore.Ref)
+	sheetSource := make([]int, 0)
 	for start := 0; start < len(order); start += opts.PerSheet {
 		page, err := out.newBlankPage(width, height)
 		if err != nil {
-			return nil, err
+			return nil, OperationReport{}, err
 		}
+		sheetNum := len(out.pages)
+		chosenSource := 0
 		var content strings.Builder
 		content.WriteString("q\n")
 		cellW := (width - 2*opts.Margin - float64(cols-1)*opts.Gutter) / float64(cols)
 		cellH := (height - 2*opts.Margin - float64(rows-1)*opts.Gutter) / float64(rows)
 		if cellW <= 0 || cellH <= 0 {
-			return nil, errors.New("pdfdoc: margins and gutter leave no cell area")
+			return nil, OperationReport{}, errors.New("pdfdoc: margins and gutter leave no cell area")
 		}
 		for slot := 0; slot < opts.PerSheet; slot++ {
 			index := start + slot
@@ -134,15 +149,27 @@ func (d *Document) NUp(opts NUpOptions) (*Document, error) {
 			if sourcePage == 0 {
 				continue
 			}
+			if chosenSource == 0 {
+				chosenSource = sourcePage
+			}
+			if _, exists := sourceToOutputNum[sourcePage]; !exists {
+				sourceToOutputNum[sourcePage] = sheetNum
+				sourceToOutputRef[sourcePage] = page.Ref
+			}
+			srcPage := d.pages[sourcePage-1]
+			pageKey := refKey{num: srcPage.Ref.Num, gen: srcPage.Ref.Gen}
+			if _, exists := im.remap[pageKey]; !exists {
+				im.remap[pageKey] = page.Ref
+			}
 			formRef, cached := formCache[sourcePage]
 			var dispW, dispH float64
 			if cached {
 				size := formSize[sourcePage]
 				dispW, dispH = size[0], size[1]
 			} else {
-				ref, w, h, err := buildPageForm(im, d.pages[sourcePage-1])
+				ref, w, h, err := buildPageForm(im, srcPage)
 				if err != nil {
-					return nil, err
+					return nil, OperationReport{}, err
 				}
 				formRef, dispW, dispH = ref, w, h
 				formCache[sourcePage] = ref
@@ -150,7 +177,7 @@ func (d *Document) NUp(opts NUpOptions) (*Document, error) {
 			}
 			name, err := out.addXObject(page, formRef, "Fm")
 			if err != nil {
-				return nil, err
+				return nil, OperationReport{}, err
 			}
 			scale := math.Min(cellW/dispW, cellH/dispH)
 			drawW, drawH := dispW*scale, dispH*scale
@@ -162,13 +189,97 @@ func (d *Document) NUp(opts NUpOptions) (*Document, error) {
 		}
 		content.WriteString("Q\n")
 		if err := out.appendContent(page, []byte(content.String()), true); err != nil {
-			return nil, err
+			return nil, OperationReport{}, err
+		}
+		sheetSource = append(sheetSource, chosenSource)
+	}
+
+	op.pageCount = len(out.pages)
+	pageRefMap := make(map[int]pdfcore.Ref, len(sourceToOutputRef))
+	for i, page := range d.pages {
+		sourceNum := i + 1
+		if ref, ok := sourceToOutputRef[sourceNum]; ok {
+			pageRefMap[page.Ref.Num] = ref
 		}
 	}
-	if err := out.rebuildPageTree(); err != nil {
-		return nil, err
+	ctx := &carryContext{
+		op:              op,
+		src:             d,
+		dst:             out,
+		im:              im,
+		pageMap:         sourceToOutputNum,
+		pageRefMap:      pageRefMap,
+		oldPageRefToNum: make(map[int]int, len(d.pages)),
+		newPageRefSet:   make(map[int]bool, len(pageRefMap)),
+		destNameMap:     make(map[string]string),
+		droppedDest:     make(map[string]bool),
+		actionCache:     make(map[refKey]actionCopyEntry),
+		actionProgress:  make(map[refKey]bool),
+		fixedActions:    make(map[int]actionFixResult),
 	}
-	return out, nil
+	for i, page := range d.pages {
+		ctx.oldPageRefToNum[page.Ref.Num] = i + 1
+	}
+	for _, ref := range pageRefMap {
+		ctx.newPageRefSet[ref.Num] = true
+	}
+	if err := copyDocumentInfo(out, d, im); err != nil {
+		return nil, OperationReport{}, err
+	}
+	ctx.prepareDestinations()
+	if err := ctx.carryNames(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := ctx.carryOutlines(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if formObj, ok := d.catalog.Get("AcroForm"); ok && !pdfcore.IsNull(formObj) {
+		op.report.warn(OperationWarningForms, "AcroForm dropped: interactive form fields cannot be remapped to n-up sheets")
+		op.report.drop("forms")
+	}
+	if err := ctx.carryOutputIntents(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	labels, labelErr := d.PageLabels()
+	if labelErr != nil {
+		if _, ok := d.catalog.Get("PageLabels"); ok {
+			op.report.warn(OperationWarningPageLabels, "page labels dropped: %v", labelErr)
+			op.report.drop("page-labels")
+		}
+	} else if len(labels) > 0 {
+		newToOld := make([]int, len(sheetSource))
+		for i, sourcePage := range sheetSource {
+			if sourcePage >= 1 && sourcePage <= d.PageCount() {
+				newToOld[i] = sourcePage - 1
+			} else {
+				newToOld[i] = -1
+			}
+		}
+		if mapped := remapPageLabels(labels, newToOld); len(mapped) > 0 {
+			op.pageLabels = mapped
+			op.report.preserve("page-labels")
+		}
+	}
+	if err := ctx.carryStructTree(false); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := ctx.carryOpenActionAA(true); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := op.writeAccumulated(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := op.applyPageLabels(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := out.rebuildPageTree(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if _, err := out.Optimize(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	report := op.finalizeReport()
+	return out, report, nil
 }
 
 func chooseGrid(perSheet int, paperW, paperH float64) (int, int) {

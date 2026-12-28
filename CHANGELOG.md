@@ -56,6 +56,43 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `BenchmarkScrubMetadata`, plus runnable `examples/inspect` and public
   `pdfedit` examples for inspection and page labels.
 - Runnable `examples/extract` program and public `pdfedit` example.
+- Catalog preservation across page operations (`ExtractPages`, `Merge`,
+  `MergeWithRanges`, `NUp`, `RemovePages`, `ReorderPages`):
+  - Outlines preserve nesting, titles, style entries, open/closed state and
+    counts; explicit and named destinations are remapped and bookmarks whose
+    target page disappears are dropped while surviving children are promoted.
+  - `Names` trees preserve `/EmbeddedFiles` attachments (payload streams and
+    metadata), `/Dests`, catalog `/Dests`, `/JavaScript` and arbitrary name
+    trees. Merge deterministically renames colliding attachment names
+    (`name (2).ext`, updating `/F`/`/UF`) and destination/JavaScript/name-tree
+    keys (`name_2`, ...), with links and outline destinations following
+    renames.
+  - AcroForm fields on surviving widget pages are preserved with remapped
+    page/widget references and filtered `/CO`; merge combines forms with
+    unique field names (`field_2`, ...), first-wins `/DR`/attributes and
+    drops XFA with a warning; n-up drops forms with a warning.
+  - OutputIntents are preserved for single-document operations and n-up;
+    merge keeps the first set, deduplicating identical sets silently and
+    warning on differing ones.
+  - PageLabels are remapped for extracted ranges, merge offsets, remove/
+    reorder and n-up sheet mapping. Malformed source label trees drop with a
+    warning.
+  - `StructTreeRoot`/`MarkInfo` survive safe identity mappings and rotate/
+    crop; subset/reordered extraction, removal, n-up and merge drop them with
+    a warning instead of corrupting structure references.
+  - Document-level `OpenAction`/`/AA` are remapped with dead GoTo actions
+    dropped; merge preserves the first document's entries and warns for later
+    documents.
+  - Additive operation reporting API: `OperationReport`, `OperationWarning`
+    and `OperationWarningCode`, `Document.OperationReport()`,
+    `Document.ExtractPagesWithReport`, `Document.NUpWithReport`,
+    `MergeWithReport`, `MergeWithRangesWithReport`, `MergeFilesWithReport`.
+  - Cross-document object import now pre-maps page references, uses sorted
+    dictionary traversal and prunes unreachable objects, keeping output bytes
+    deterministic and avoiding cross-document reference collisions.
+- Public page operations now prune unreachable objects after remove/reorder
+  and cross-document operations, and `Validate` counts nested page-tree leaves
+  correctly.
 
 ## [v0.3.1] - 2026-12-23
 

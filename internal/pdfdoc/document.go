@@ -24,7 +24,10 @@ var (
 // OpenOptions configures opening a PDF document.
 type OpenOptions struct {
 	Password string
-	Repair   bool
+	// Repair enables bounded recovery from damaged cross-reference data,
+	// truncated files, wrong stream lengths and missing trailer fields. The
+	// outcome is available from Document.RepairReport.
+	Repair bool
 }
 
 // Rect is a PDF rectangle in user space units (points).
@@ -96,6 +99,8 @@ type Document struct {
 	encryptOnSave *pdfcore.EncryptOptions
 	decryptOnSave bool
 	dirty         bool
+
+	lastReport OperationReport
 }
 
 // Open parses a PDF document from memory.

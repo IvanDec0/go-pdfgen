@@ -1,7 +1,6 @@
 package pdfdoc
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/IvanDec0/go-pdfgen/internal/pdfcore"
@@ -100,8 +99,8 @@ func (im *importer) importObject(obj pdfcore.Object) (pdfcore.Object, error) {
 		return out, nil
 	case pdfcore.Dict:
 		out := make(pdfcore.Dict, len(v))
-		for key, value := range v {
-			imported, err := im.importObject(value)
+		for _, key := range sortedDictKeys(v) {
+			imported, err := im.importObject(v[key])
 			if err != nil {
 				return nil, err
 			}
@@ -120,45 +119,6 @@ func (im *importer) importObject(obj pdfcore.Object) (pdfcore.Object, error) {
 	default:
 		return pdfcore.Clone(obj), nil
 	}
-}
-
-// importPage copies one page (with inherited attributes materialized) into the
-// destination importer.
-func importPage(im *importer, page *Page) (pdfcore.Ref, error) {
-	newRef := im.dst.Reserve()
-	im.remap[refKey{num: page.Ref.Num, gen: page.Ref.Gen}] = newRef
-
-	dict := page.Dict.Clone()
-	delete(dict, "Parent")
-	dict["Type"] = pdfcore.Name("Page")
-	dict["MediaBox"] = page.MediaBox.Array()
-	if page.HasCropBox {
-		dict["CropBox"] = page.CropBox.Array()
-	} else {
-		delete(dict, "CropBox")
-	}
-	if page.Rotation != 0 {
-		dict["Rotate"] = pdfcore.Int(page.Rotation)
-	} else {
-		delete(dict, "Rotate")
-	}
-	if page.ResourcesRef != nil {
-		dict["Resources"] = *page.ResourcesRef
-	} else if page.Resources != nil {
-		dict["Resources"] = page.Resources
-	} else {
-		delete(dict, "Resources")
-	}
-	imported, err := im.importObject(dict)
-	if err != nil {
-		return pdfcore.Ref{}, err
-	}
-	importedDict, ok := imported.(pdfcore.Dict)
-	if !ok {
-		return pdfcore.Ref{}, errors.New("pdfdoc: imported page is not a dictionary")
-	}
-	im.dst.SetObject(newRef.Num, importedDict)
-	return newRef, nil
 }
 
 func (d *Document) setPageRefs(refs []pdfcore.Ref) error {
@@ -195,7 +155,7 @@ func copyDocumentInfo(dst, src *Document, im *importer) error {
 			dst.file.Trailer()["Info"] = ref
 		}
 	}
-	for _, key := range []string{"PageLayout", "PageMode", "ViewerPreferences", "Lang", "MarkInfo", "Metadata"} {
+	for _, key := range []string{"PageLayout", "PageMode", "ViewerPreferences", "Lang", "Metadata"} {
 		value, ok := src.catalog.Get(key)
 		if !ok {
 			continue
@@ -213,106 +173,156 @@ func copyDocumentInfo(dst, src *Document, im *importer) error {
 // ExtractPages builds a new document containing the requested pages in the
 // given order.
 func (d *Document) ExtractPages(numbers []int) (*Document, error) {
+	doc, _, err := d.ExtractPagesWithReport(numbers)
+	return doc, err
+}
+
+// ExtractPagesWithReport behaves like ExtractPages and also returns the
+// structured operation report describing which catalog structures were
+// preserved, remapped or dropped.
+func (d *Document) ExtractPagesWithReport(numbers []int) (*Document, OperationReport, error) {
 	if len(numbers) == 0 {
-		return nil, fmt.Errorf("%w: no pages requested", ErrInvalidPage)
+		return nil, OperationReport{}, fmt.Errorf("%w: no pages requested", ErrInvalidPage)
 	}
 	seen := make(map[int]bool, len(numbers))
-	refs := make([]pdfcore.Ref, 0, len(numbers))
-	out := New()
-	im := newImporter(out.file, d.file)
 	for _, number := range numbers {
 		if number < 1 || number > len(d.pages) {
-			return nil, fmt.Errorf("%w: page %d out of range 1-%d", ErrInvalidPage, number, len(d.pages))
+			return nil, OperationReport{}, fmt.Errorf("%w: page %d out of range 1-%d", ErrInvalidPage, number, len(d.pages))
 		}
 		if seen[number] {
-			return nil, fmt.Errorf("%w: duplicate page %d", ErrInvalidPage, number)
+			return nil, OperationReport{}, fmt.Errorf("%w: duplicate page %d", ErrInvalidPage, number)
 		}
 		seen[number] = true
-		ref, err := importPage(im, d.pages[number-1])
-		if err != nil {
-			return nil, err
+	}
+	out := New()
+	op := newOperationCarry(out, "extract-pages")
+	op.setDocsCount(1)
+	ctx, err := op.preparePages(d, numbers)
+	if err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := copyDocumentInfo(out, d, ctx.im); err != nil {
+		return nil, OperationReport{}, err
+	}
+	identity := len(numbers) == d.PageCount()
+	for i, number := range numbers {
+		if number != i+1 {
+			identity = false
+			break
 		}
-		refs = append(refs, ref)
 	}
-	if err := out.setPageRefs(refs); err != nil {
-		return nil, err
+	if err := op.carryPreparedSource(ctx, identity, true); err != nil {
+		return nil, OperationReport{}, err
 	}
-	if err := copyDocumentInfo(out, d, im); err != nil {
-		return nil, err
+	if err := out.setPageRefs(ctx.newPageRefs); err != nil {
+		return nil, OperationReport{}, err
 	}
-	return out, nil
+	if err := op.writeAccumulated(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := op.applyPageLabels(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if _, err := out.Optimize(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	report := op.finalizeReport()
+	return out, report, nil
 }
 
 // Merge combines documents in order into a new document. Document metadata is
 // copied from the first document.
 func Merge(docs []*Document) (*Document, error) {
-	if len(docs) == 0 {
-		return nil, fmt.Errorf("%w: no documents to merge", ErrInvalidDocument)
-	}
-	out := New()
-	refs := make([]pdfcore.Ref, 0)
-	for index, src := range docs {
-		if src == nil {
-			return nil, fmt.Errorf("%w: document %d is nil", ErrInvalidDocument, index)
-		}
-		im := newImporter(out.file, src.file)
-		for _, page := range src.pages {
-			ref, err := importPage(im, page)
-			if err != nil {
-				return nil, err
-			}
-			refs = append(refs, ref)
-		}
-		if index == 0 {
-			if err := copyDocumentInfo(out, src, im); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := out.setPageRefs(refs); err != nil {
-		return nil, err
-	}
-	return out, nil
+	doc, _, err := MergeWithReport(docs)
+	return doc, err
+}
+
+// MergeWithReport behaves like Merge and also returns the structured operation
+// report.
+func MergeWithReport(docs []*Document) (*Document, OperationReport, error) {
+	return mergeDocuments(docs, nil, false)
 }
 
 // MergeWithRanges merges documents using one page range expression per input.
 // An empty range expression selects every page of that input.
 func MergeWithRanges(docs []*Document, ranges []string) (*Document, error) {
-	if len(ranges) > 0 && len(ranges) != len(docs) {
-		return nil, fmt.Errorf("%w: expected %d page ranges", ErrInvalidSelection, len(docs))
+	doc, _, err := MergeWithRangesWithReport(docs, ranges)
+	return doc, err
+}
+
+// MergeWithRangesWithReport behaves like MergeWithRanges and also returns the
+// structured operation report.
+func MergeWithRangesWithReport(docs []*Document, ranges []string) (*Document, OperationReport, error) {
+	return mergeDocuments(docs, ranges, true)
+}
+
+func mergeDocuments(docs []*Document, ranges []string, useRanges bool) (*Document, OperationReport, error) {
+	if len(docs) == 0 {
+		return nil, OperationReport{}, fmt.Errorf("%w: no documents to merge", ErrInvalidDocument)
 	}
-	out := New()
-	refs := make([]pdfcore.Ref, 0)
+	if useRanges && len(ranges) > 0 && len(ranges) != len(docs) {
+		return nil, OperationReport{}, fmt.Errorf("%w: expected %d page ranges", ErrInvalidSelection, len(docs))
+	}
 	for index, src := range docs {
 		if src == nil {
-			return nil, fmt.Errorf("%w: document %d is nil", ErrInvalidDocument, index)
+			return nil, OperationReport{}, fmt.Errorf("%w: document %d is nil", ErrInvalidDocument, index)
 		}
-		spec := ""
-		if index < len(ranges) {
-			spec = ranges[index]
-		}
-		numbers, err := ParsePageSelection(spec, src.PageCount())
-		if err != nil {
-			return nil, err
-		}
-		im := newImporter(out.file, src.file)
-		for _, number := range numbers {
-			ref, err := importPage(im, src.pages[number-1])
-			if err != nil {
-				return nil, err
+	}
+	operation := "merge"
+	if useRanges {
+		operation = "merge-with-ranges"
+	}
+	out := New()
+	op := newOperationCarry(out, operation)
+	op.setDocsCount(len(docs))
+	refs := make([]pdfcore.Ref, 0)
+	for index, src := range docs {
+		op.nextDocIndex(index)
+		var selected []int
+		if useRanges {
+			spec := ""
+			if index < len(ranges) {
+				spec = ranges[index]
 			}
-			refs = append(refs, ref)
+			numbers, err := ParsePageSelection(spec, src.PageCount())
+			if err != nil {
+				return nil, OperationReport{}, err
+			}
+			selected = numbers
+		} else {
+			selected = make([]int, src.PageCount())
+			for i := range selected {
+				selected[i] = i + 1
+			}
+		}
+		ctx, err := op.preparePages(src, selected)
+		if err != nil {
+			return nil, OperationReport{}, err
 		}
 		if index == 0 {
-			if err := copyDocumentInfo(out, src, im); err != nil {
-				return nil, err
+			if err := copyDocumentInfo(out, src, ctx.im); err != nil {
+				return nil, OperationReport{}, err
 			}
 		}
+		if err := op.carryPreparedSource(ctx, false, index == 0); err != nil {
+			return nil, OperationReport{}, err
+		}
+		refs = append(refs, ctx.newPageRefs...)
 	}
 	if err := out.setPageRefs(refs); err != nil {
-		return nil, err
+		return nil, OperationReport{}, err
 	}
-	return out, nil
+	if err := op.writeAccumulated(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if err := op.applyPageLabels(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	if _, err := out.Optimize(); err != nil {
+		return nil, OperationReport{}, err
+	}
+	report := op.finalizeReport()
+	return out, report, nil
 }
 
 // RemovePages deletes the selected pages from the document.
@@ -330,18 +340,31 @@ func (d *Document) RemovePages(numbers []int) error {
 	if len(remove) >= len(d.pages) {
 		return fmt.Errorf("%w: cannot remove every page", ErrInvalidPage)
 	}
-	kept := make([]*Page, 0, len(d.pages)-len(remove))
-	for i, page := range d.pages {
-		if remove[i+1] {
+	oldPages := append([]*Page(nil), d.pages...)
+	oldToNew := make(map[int]int, len(oldPages))
+	kept := make([]*Page, 0, len(oldPages)-len(remove))
+	newToOld := make([]int, 0, len(oldPages)-len(remove))
+	for i, page := range oldPages {
+		oldNum := i + 1
+		if remove[oldNum] {
+			oldToNew[oldNum] = 0
 			continue
 		}
+		oldToNew[oldNum] = len(kept) + 1
 		kept = append(kept, page)
+		newToOld = append(newToOld, i)
 	}
-	d.pages = kept
-	for i, page := range d.pages {
-		page.Index = i + 1
+	report := OperationReport{Operation: "remove-pages"}
+	hadLabels := false
+	if _, ok := d.catalog.Get("PageLabels"); ok {
+		hadLabels = true
 	}
-	d.dirty = true
+	labels, labelErr := d.PageLabels()
+	if err := d.applyPageSetChange(&report, oldPages, kept, oldToNew, newToOld, labels, labelErr, hadLabels, true, true); err != nil {
+		return err
+	}
+	report.normalize()
+	d.lastReport = report.clone()
 	return nil
 }
 
@@ -363,11 +386,50 @@ func (d *Document) ReorderPages(order []int) error {
 		seen[number] = true
 		next[i] = d.pages[number-1]
 	}
-	d.pages = next
-	for i, page := range d.pages {
-		page.Index = i + 1
+	identity := true
+	for i, page := range next {
+		if page != d.pages[i] {
+			identity = false
+			break
+		}
 	}
-	d.dirty = true
+	if identity {
+		d.pages = next
+		for i, page := range d.pages {
+			page.Index = i + 1
+		}
+		d.dirty = true
+		report := OperationReport{Operation: "reorder-pages"}
+		report.normalize()
+		d.lastReport = report.clone()
+		return nil
+	}
+	oldPages := append([]*Page(nil), d.pages...)
+	oldToNew := make(map[int]int, len(oldPages))
+	newToOld := make([]int, len(next))
+	for newIndex, page := range next {
+		oldIndex := -1
+		for i, oldPage := range oldPages {
+			if oldPage == page {
+				oldIndex = i
+				break
+			}
+		}
+		oldNum := oldIndex + 1
+		oldToNew[oldNum] = newIndex + 1
+		newToOld[newIndex] = oldIndex
+	}
+	report := OperationReport{Operation: "reorder-pages"}
+	hadLabels := false
+	if _, ok := d.catalog.Get("PageLabels"); ok {
+		hadLabels = true
+	}
+	labels, labelErr := d.PageLabels()
+	if err := d.applyPageSetChange(&report, oldPages, next, oldToNew, newToOld, labels, labelErr, hadLabels, true, false); err != nil {
+		return err
+	}
+	report.normalize()
+	d.lastReport = report.clone()
 	return nil
 }
 
