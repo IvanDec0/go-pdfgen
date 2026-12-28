@@ -1,7 +1,7 @@
 // Package pdfedit reads and edits existing PDF documents: page operations,
 // merge and split, imposition, stamps, annotations, bookmarks, attachments,
-// metadata, forms, encryption, image extraction and positioned text
-// extraction.
+// metadata, forms, encryption, image extraction, positioned text extraction,
+// document inspection, metadata scrubbing and page labels.
 //
 // It shares the pure-Go PDF syntax layer with package pdfgen and adds no
 // external dependencies.
@@ -63,6 +63,92 @@ const (
 
 // Metadata is the document information dictionary.
 type Metadata = pdfdoc.Metadata
+
+// XMPMetadata is the parsed view of a document XMP metadata packet.
+type XMPMetadata = pdfdoc.XMPMetadata
+
+// XMPWarningCode identifies an XMP parsing warning category.
+type XMPWarningCode = pdfdoc.XMPWarningCode
+
+// XMPWarning is a structured warning produced while reading XMP metadata.
+type XMPWarning = pdfdoc.XMPWarning
+
+// XMP warning codes.
+const (
+	XMPWarningMalformed = pdfdoc.XMPWarningMalformed
+	XMPWarningTooLarge  = pdfdoc.XMPWarningTooLarge
+	XMPWarningLimit     = pdfdoc.XMPWarningLimit
+	XMPWarningDecode    = pdfdoc.XMPWarningDecode
+)
+
+// PageLabelRange describes a page label range for consecutive pages starting
+// at the zero-based physical page index StartPage.
+type PageLabelRange = pdfdoc.PageLabelRange
+
+// Page label numbering styles.
+const (
+	PageLabelStyleDecimal    = pdfdoc.PageLabelStyleDecimal
+	PageLabelStyleRomanUpper = pdfdoc.PageLabelStyleRomanUpper
+	PageLabelStyleRomanLower = pdfdoc.PageLabelStyleRomanLower
+	PageLabelStyleAlphaUpper = pdfdoc.PageLabelStyleAlphaUpper
+	PageLabelStyleAlphaLower = pdfdoc.PageLabelStyleAlphaLower
+)
+
+// InfoEntry is one key/value pair from the document information dictionary.
+type InfoEntry = pdfdoc.InfoEntry
+
+// AnnotationTypeCount counts annotations of one subtype.
+type AnnotationTypeCount = pdfdoc.AnnotationTypeCount
+
+// PageAnnotationInfo summarizes annotations on one page.
+type PageAnnotationInfo = pdfdoc.PageAnnotationInfo
+
+// RiskFlag identifies a privacy-relevant property reported by Inspect.
+type RiskFlag = pdfdoc.RiskFlag
+
+// Risk flags reported by Inspect.
+const (
+	RiskFlagInfoMetadata      = pdfdoc.RiskFlagInfoMetadata
+	RiskFlagXMPMetadata       = pdfdoc.RiskFlagXMPMetadata
+	RiskFlagJavaScript        = pdfdoc.RiskFlagJavaScript
+	RiskFlagOpenAction        = pdfdoc.RiskFlagOpenAction
+	RiskFlagAdditionalActions = pdfdoc.RiskFlagAdditionalActions
+	RiskFlagAnnotations       = pdfdoc.RiskFlagAnnotations
+	RiskFlagAttachments       = pdfdoc.RiskFlagAttachments
+	RiskFlagFormFields        = pdfdoc.RiskFlagFormFields
+	RiskFlagThumbnails        = pdfdoc.RiskFlagThumbnails
+)
+
+// InspectionWarningCode identifies the section that produced an inspection
+// warning.
+type InspectionWarningCode = pdfdoc.InspectionWarningCode
+
+// Inspection warning codes.
+const (
+	InspectionWarningInfo        = pdfdoc.InspectionWarningInfo
+	InspectionWarningXMP         = pdfdoc.InspectionWarningXMP
+	InspectionWarningPageLabels  = pdfdoc.InspectionWarningPageLabels
+	InspectionWarningAnnotations = pdfdoc.InspectionWarningAnnotations
+	InspectionWarningAttachments = pdfdoc.InspectionWarningAttachments
+	InspectionWarningForms       = pdfdoc.InspectionWarningForms
+	InspectionWarningActions     = pdfdoc.InspectionWarningActions
+	InspectionWarningBookmarks   = pdfdoc.InspectionWarningBookmarks
+)
+
+// InspectionWarning is a recoverable problem encountered during inspection.
+type InspectionWarning = pdfdoc.InspectionWarning
+
+// InspectionReport is a read-only snapshot of document structure, metadata,
+// resources and privacy-relevant properties returned by Document.Inspect.
+type InspectionReport = pdfdoc.InspectionReport
+
+// ScrubOptions controls which optional structures ScrubMetadata preserves.
+// The zero value removes all supported metadata, scripts, annotations,
+// attachments, form fields and thumbnails.
+type ScrubOptions = pdfdoc.ScrubOptions
+
+// ScrubReport summarizes what ScrubMetadata removed.
+type ScrubReport = pdfdoc.ScrubReport
 
 // Bookmark is an outline entry.
 type Bookmark = pdfdoc.Bookmark
@@ -144,7 +230,14 @@ var (
 	ErrAttachmentNotFound  = pdfdoc.ErrAttachmentNotFound
 	ErrNoBookmark          = pdfdoc.ErrNoBookmark
 	ErrTextLimit           = pdfdoc.ErrTextLimit
+	ErrInvalidPageLabel    = pdfdoc.ErrInvalidPageLabel
+	ErrScrubIncomplete     = pdfdoc.ErrScrubIncomplete
 )
+
+// ParseXMP parses an XMP metadata packet into its common fields and PDF/A
+// claim while preserving the raw XML and reporting malformed or oversized
+// input as structured warnings.
+func ParseXMP(raw []byte) XMPMetadata { return pdfdoc.ParseXMP(raw) }
 
 // DefaultPermissions returns permissions that allow every operation.
 func DefaultPermissions() Permissions { return pdfcore.DefaultPermissions() }

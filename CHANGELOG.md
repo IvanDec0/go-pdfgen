@@ -28,6 +28,33 @@ project adheres to [Semantic Versioning](https://semver.org/).
   vertical writing and unsupported predefined CMaps emit typed warnings.
 - Bounded decoded stream decoding (`pdfcore.DecodeStreamLimit` /
   `DecodeFiltersLimit`) with `ErrStreamLimit`.
+- XMP metadata model: `pdfedit.XMPMetadata`/`XMPWarning` and
+  `ParseXMP`/`Document.XMPMetadata` parse common `dc`, `pdf`, `xmp`/`xap`
+  and `pdfaid` properties (including PDF/A part and conformance) while
+  preserving raw XML and reporting malformed, oversized or bounded-limit
+  input as structured warnings; `Document.XMP`/`SetXMP` keep their raw
+  behavior.
+- Document inspection via `pdfedit.Document.Inspect` returning
+  `InspectionReport`: page count/version/encryption/permissions, all `/Info`
+  entries, parsed XMP/PDF-A claim, unique fonts, annotation counts/types and
+  per-page summaries, attachment names, JavaScript/OpenAction/`/AA` presence
+  and locations, AcroForm field count, OutputIntents, structure tree/tagging,
+  bookmarks, PageLabels summary, thumbnail pages, deterministic privacy
+  `RiskFlag`s and recoverable warnings.
+- Metadata scrubbing via `pdfedit.Document.ScrubMetadata` (`ScrubOptions`,
+  `ScrubReport`, `ErrScrubIncomplete`): removes `/Info`, XMP, document
+  JavaScript/OpenAction/`/AA`, form fields/widgets, annotations, embedded
+  files and page thumbnails (with opt-in `KeepAnnotations`/`KeepAttachments`
+  variants), prunes unreachable objects and verifies removal so deleted data
+  does not remain in rewritten bytes; encrypted documents are supported while
+  preserving encryption unless decrypted.
+- Page labels via `pdfedit.Document.PageLabels`, `SetPageLabels` and
+  `ClearPageLabels` (`PageLabelRange`, style constants,
+  `ErrInvalidPageLabel`), reading flat `/Nums` and `/Kids` number trees and
+  writing sorted flat `/Nums` with validation.
+- Fuzz targets `FuzzParseXMP` and `FuzzPageLabels`, `BenchmarkInspect` and
+  `BenchmarkScrubMetadata`, plus runnable `examples/inspect` and public
+  `pdfedit` examples for inspection and page labels.
 - Runnable `examples/extract` program and public `pdfedit` example.
 
 ## [v0.3.1] - 2026-12-23

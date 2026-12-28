@@ -11,8 +11,8 @@ gradients and barcodes, add interactive forms, annotations and attachments,
 optionally encrypt the result, and write the PDF to bytes, a writer or a file.
 The `pdfedit` package opens existing PDFs and edits them: page operations,
 merge/split, n-up/booklets, stamps and watermarks, annotations, forms,
-bookmarks, attachments, metadata, encryption, image extraction and positioned
-text extraction.
+bookmarks, attachments, metadata/XMP, encryption, image extraction, positioned
+text extraction, document inspection, metadata scrubbing and page labels.
 
 ## Install
 
@@ -547,9 +547,10 @@ func main() {
 rotate, crop, n-up/booklet imposition, stamps/watermarks/page numbers/Bates,
 annotations and flattening, AcroForm listing/filling/locking/flattening,
 bookmarks, attachments, metadata/XMP, image extraction, positioned text
-extraction, validation, optimization and RC4/AES encryption and decryption.
-Passwords are supplied with `pdfedit.WithPassword`; damaged cross-reference
-data can be recovered with `pdfedit.WithRepair(true)`.
+extraction, document inspection, metadata scrubbing, page labels, validation,
+optimization and RC4/AES encryption and decryption. Passwords are supplied
+with `pdfedit.WithPassword`; damaged cross-reference data can be recovered
+with `pdfedit.WithRepair(true)`.
 
 ### Positioned text extraction
 
@@ -588,6 +589,80 @@ unsupported predefined CMaps are skipped with structured `TextWarning`s.
 `TextOptions` can select pages and bound glyphs, decoded content bytes,
 content-stream tokens and Form XObject depth; limits fail with
 `pdfedit.ErrTextLimit`.
+
+### Document inspection, XMP and scrubbing
+
+```go
+doc, err := pdfedit.Open(data)
+if err != nil {
+	log.Fatal(err)
+}
+report, err := doc.Inspect()
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(report.PageCount, report.Version, report.Encrypted)
+fmt.Println(report.XMP.Title, report.XMP.Creator, report.XMP.PDFAPart, report.XMP.PDFAConformance)
+for _, entry := range report.Info {
+	fmt.Printf("%s=%s\n", entry.Key, entry.Value)
+}
+fmt.Println(report.Fonts, report.AnnotationTypes, report.AttachmentNames)
+fmt.Println(report.HasJavaScript, report.HasOpenAction, report.HasAdditionalActions)
+fmt.Println(report.HasPageLabels, report.PageLabels, report.RiskFlags, report.Warnings)
+
+scrub, err := doc.ScrubMetadata(pdfedit.ScrubOptions{})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(scrub.RemovedInfoEntries, scrub.RemovedXMP, scrub.RemovedAnnotations,
+	scrub.RemovedAttachments, scrub.RemovedFormFields, scrub.PrunedObjects)
+clean, err := doc.Bytes(pdfedit.SaveOptions{})
+```
+
+`Inspect` is read-only and returns deterministic, sorted slices: all `/Info`
+entries, the parsed XMP subset with raw XML and structured warnings, PDF/A
+claim (`pdfaid:part`/`pdfaid:conformance`), unique fonts (base font, subtype,
+embedded), annotation counts/types and per-page summaries, attachment names,
+JavaScript/OpenAction/`/AA` presence and locations, AcroForm field count,
+OutputIntents, structure tree/tagging/language, bookmark count, PageLabels
+summary, page thumbnail numbers, privacy `RiskFlag`s and recoverable
+warnings. Malformed sections degrade to warnings instead of panicking. XMP
+parsing is bounded to 1 MiB, 50,000 XML elements and nesting depth 64;
+DTD/entity declarations are never expanded, and malformed or oversized
+packets keep raw bytes (up to the cap) plus `XMPWarning` values. `ParseXMP`
+parses a standalone packet.
+
+`ScrubMetadata` defaults to a privacy-maximum policy: its zero-value
+`ScrubOptions` removes the trailer `/Info` dictionary, catalog `/Metadata`
+(XMP), document JavaScript (catalog, pages, annotations, form fields),
+`/OpenAction` and `/AA` entries, catalog `/AcroForm` with all fields and
+widgets, every page annotation and its appearance, `/Names/EmbeddedFiles`
+(and associated file arrays), and page `/Thumb` streams. It then prunes
+unreachable objects and verifies the removal, so deleted strings and streams
+do not survive in serialized output. Page content streams and page count are
+unchanged, and PageLabels/outlines/OutputIntents are preserved.
+`ScrubOptions{KeepAnnotations: true}` retains non-widget annotations after
+stripping their JavaScript/`/AA` actions; `KeepAttachments: true` retains the
+document embedded-file tree. Form fields are always removed. Encrypted
+documents opened with the correct password are supported: output keeps the
+original encryption unless `Document.Decrypt` or `SaveOptions.Decrypt` is
+used. `ScrubReport` reports counts and removed names, and
+`pdfedit.ErrScrubIncomplete` is returned if verification fails.
+
+### XMP metadata and page labels
+
+`Document.XMP()`/`SetXMP()` keep returning/setting the raw XML packet;
+`Document.XMPMetadata()` adds the parsed model and warnings without failing on
+malformed input. `Document.PageLabels()`, `SetPageLabels()` and
+`ClearPageLabels()` read and write the catalog `/PageLabels` number tree
+(flat `/Nums` and `/Kids` are supported on read; writes use a flat sorted
+`/Nums` array). `PageLabelRange.StartPage` is a zero-based physical page
+index; ranges must be sorted, strictly increasing and within the page count.
+Numbering styles are `D`, `R`, `r`, `A` and `a`, with optional `Prefix` and
+one-based `StartNumber` (zero defaults to 1). An empty style renders the
+prefix only; an empty slice clears the labels. Invalid trees or ranges return
+`pdfedit.ErrInvalidPageLabel`. Page operations do not yet rewrite PageLabels
+for changed page sets.
 
 ## Compatibility and known limits
 
@@ -628,6 +703,14 @@ content-stream tokens and Form XObject depth; limits fail with
 - **Annotations**: appearance streams are generated for FreeText and Stamp;
   other annotation types rely on viewer-native rendering and standard
   properties.
+- **Inspection and scrubbing**: XMP parsing covers the common `dc`, `pdf`,
+  `xmp`/`xap` and `pdfaid` properties (element and attribute forms) with
+  bounded raw/XML limits; arbitrary XMP schemas are preserved only in `Raw`.
+  Scrub removes reachable metadata, scripts, annotations, attachments, form
+  fields, thumbnails and unreachable objects; it does not redact visible page
+  content, outlines, structure tree text, or metadata embedded inside image
+  pixels. Page labels are preserved across scrub but not remapped by page
+  operations yet.
 
 ## Examples
 
@@ -639,6 +722,7 @@ go run ./examples/report /tmp/report.pdf
 go run ./examples/complex /tmp/complex.pdf
 go run ./examples/form /tmp/interactive.pdf   # user password: reader
 go run ./examples/extract                     # generate PDF in memory and extract text
+go run ./examples/inspect                     # inspect, label and scrub an in-memory PDF
 ```
 
 `examples/complex` generates a rich four-page document with gradients,
@@ -648,7 +732,9 @@ Code128 barcodes, annotations, AcroForm fields, links, bookmarks and an
 embedded attachment.
 
 `pdfgen/example_test.go` contains godoc examples (`ExampleNew`,
-`ExampleDocument_Table`, `ExampleDocument_Code128`, `ExampleWithEncryption`).
+`ExampleDocument_Table`, `ExampleDocument_Code128`, `ExampleWithEncryption`);
+`pdfedit/inspect_test.go` contains `ExampleDocument_Inspect` and
+`ExampleDocument_SetPageLabels`.
 
 ## Development
 
