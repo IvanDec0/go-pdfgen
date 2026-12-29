@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.4.0] - 2026-12-29
+
 ### Added
 
 - Content-level verified PDF redaction via `pdfedit.Redact`,
